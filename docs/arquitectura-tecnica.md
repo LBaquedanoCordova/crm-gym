@@ -8,12 +8,12 @@
 |---|---|
 | Architecture pattern | Modular monolith |
 | Multi-tenancy | Row-level security (RLS) |
-| Backend | NestJS (TypeScript) |
+| Backend | NestJS (TypeScript, ESM) |
 | Database | PostgreSQL |
 | ORM | Prisma |
-| API | tRPC |
+| API | tRPC (API de la aplicación 100% tRPC) |
 | Frontend | React + Vite (SPA) |
-| Auth | Passport.js + JWT |
+| Auth | `@nestjs/jwt` (sin Passport) + cookies httpOnly (access + refresh con rotación) |
 | Job queue | pg-boss |
 | WhatsApp | Meta Cloud API (directa) |
 | SUNAT invoicing | OSE vía API REST |
@@ -21,7 +21,10 @@
 | Infrastructure | Railway (São Paulo) |
 | Deployment | Docker + GitHub Actions CI/CD |
 | Backups | Railway managed + pg_dump → Cloudflare R2 |
-| Security | Helmet + Throttler + bcrypt + CORS + Zod + Audit log |
+| Security | Helmet + Throttler + bcrypt + CORS + Zod + RBAC (matriz central) + Audit log |
+| Testing | Vitest (api y web); integración RLS contra Postgres real |
+
+> **Nota de versiones (Fase 0):** NestJS 12 (ESM puro), Prisma 6, TypeScript 6.0.3 fijo en todo el monorepo, tRPC 11, React 19 + Vite 8. NestJS 12 se distribuye como ESM, por lo que el backend es un proyecto ESM nativo (`"type": "module"`, `nodenext`) y el runner de tests es Vitest (no Jest) en ambos paquetes.
 
 ---
 
@@ -60,9 +63,10 @@ Una sola base de datos, un solo schema. Cada tabla tiene una columna `tenant_id`
 
 ### Implementation pattern
 
-- JWT incluye `tenantId`. Un guard de NestJS lo extrae en cada request.
-- Prisma Client Extension ejecuta `SET app.current_tenant = $tenantId` en cada request.
-- PostgreSQL RLS policies en cada tabla con scope de tenant: `USING (tenant_id = current_setting('app.current_tenant')::uuid)`.
+- JWT incluye `tenantId`. El contexto tRPC lo extrae en cada request y lo deja en un `AsyncLocalStorage`.
+- **Prisma Client Extension (operaciones sueltas):** cada operación de modelo corre en una **transacción interactiva** que fija `set_config('app.current_tenant', $tenantId, true)` y re-despacha la query sobre esa misma conexión (el GUC LOCAL aplica solo a esa transacción; la conexión del pool queda limpia tras el COMMIT). El cliente runtime se conecta con el rol `app_user` (no-owner, sujeto a RLS).
+- **Unit of Work (`PrismaService.withTenant`):** para mutaciones que deben commitear junto a otras escrituras (p. ej. su registro de auditoría), abre una transacción interactiva, fija el GUC una vez y ejecuta todas las escrituras sobre el mismo `tx` (atómicas, bajo RLS).
+- PostgreSQL RLS policies en cada tabla con scope de tenant (`ENABLE`+`FORCE`): `USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)` (+ `WITH CHECK` en escrituras). El `NULLIF` hace que la ausencia de contexto falle-cerrado (0 filas) en vez de error de cast.
 
 ---
 
@@ -104,6 +108,8 @@ RPC con tipado end-to-end entre NestJS y React sin generación de código.
 **Ventaja:** elimina errores de sincronización de tipos; excelente DX para un solo developer.
 **Desventaja:** acoplado a TypeScript en ambos extremos; no genera Swagger. Si se necesita API pública en el futuro, se agrega una capa REST específica.
 
+**Unificación en tRPC (Fase 0):** la API que consume la SPA es **100% tRPC** — login/refresh/logout incluidos, como mutaciones que setean/limpian cookies httpOnly vía `ctx.res` (el adapter Express de tRPC v11 expone `res` en `createContext`). Las **únicas superficies no-tRPC** no son API de la aplicación: la sonda de salud (`@nestjs/terminus`, `/health/live` y `/health/ready`, concern de orquestación) y los webhooks entrantes de terceros (WhatsApp/Meta en Fase 3, OSE en Fase 4), cuyo contrato HTTP y autenticación por firma los dicta el tercero. No se mezcla REST con tRPC para la lógica de la aplicación (evita deuda técnica).
+
 ---
 
 ## 8. Frontend — React + Vite (SPA)
@@ -127,13 +133,18 @@ React puro con Vite como bundler. Sin framework encima (no SSR).
 
 ---
 
-## 9. Authentication — Passport.js + JWT
+## 9. Authentication — `@nestjs/jwt` (sin Passport)
 
-Auth propio con Passport.js (estrategia local) y JWT con `tenantId` + `role`.
+Auth propio con `@nestjs/jwt` (firma/verificación de JWT) y `bcrypt` (hash de contraseñas). **Sin Passport:** en un diseño tRPC-first, las estrategias y guards HTTP de Passport no tienen consumidor, así que se elimina del stack. La autenticación y la autorización se aplican con **procedimientos base reutilizables de tRPC** (ver §17).
 
-**Por qué se eligió:** control total sobre el token. El JWT lleva `userId`, `tenantId` y `role` para que el guard de NestJS configure RLS en cada request.
-**Ventaja:** sin dependencias externas ni costos; lógica de roles en la misma BD.
-**Desventaja:** implementar login, refresh tokens y password reset manualmente. MFA como mejora futura.
+**Por qué se eligió:** control total sobre el token sin acoplar la lógica al transporte. El JWT lleva `userId`, `tenantId` y `role`; el contexto tRPC lo verifica y fija el contexto de tenant (RLS) en cada request.
+**Ventaja:** sin dependencias muertas; una sola fuente de verdad (`TokenService`) reutilizable por jobs/CLI/webhooks en fases futuras.
+**Desventaja:** implementar login, refresh y revocación manualmente. MFA (TOTP) como mejora futura.
+
+### Tokens y sesión
+
+- **Access token** de vida corta (~15 min) y **refresh token** de vida larga con **rotación + revocación** (hash del refresh guardado en la tabla `RefreshToken`).
+- Ambos viajan en **cookies httpOnly** (nunca en JS): el adapter Express de tRPC v11 expone `ctx.res`, así que `auth.login`/`refresh`/`logout` setean y limpian las cookies. `SameSite=Lax`; `Secure` en producción (HTTPS).
 
 ### Token structure
 
@@ -293,13 +304,29 @@ Stack de seguridad por capas integrado en NestJS.
 | Layer | Tool | Purpose |
 |---|---|---|
 | HTTP headers | Helmet | CSP, HSTS, X-Frame-Options |
-| Rate limiting | @nestjs/throttler | Límites por IP y por tenant |
+| Rate limiting | @nestjs/throttler (rutas Nest) + rate-limit en la capa tRPC | Límites por IP; el endpoint `/trpc` (mutaciones públicas `login`/`refresh`) tiene su propio limitador por IP, ya que se monta como middleware Express. Store en memoria (Fase 0) → distribuido (Fase 5) |
 | Passwords | bcrypt | Hash de contraseñas (argon2 como upgrade futuro) |
 | CORS | NestJS CORS | Estricto, solo dominio del frontend |
 | Input validation | Zod | Validación de schema en cada procedimiento tRPC |
+| AuthN / AuthZ | Procedimientos base tRPC + matriz RBAC | Sesión y rol/permiso en cada operación (401/403) |
 | Transport | HTTPS | Forzado por Railway (SSL automático) |
 | Data isolation | PostgreSQL RLS | Filtrado de filas por tenant |
-| Audit trail | Prisma middleware | Registra quién hizo qué, cuándo, para cuál tenant |
+| Audit trail | `AuditService` (actor desde el contexto) | Registra quién hizo qué, cuándo, para cuál tenant. Se escribe en la **misma transacción** que la operación auditada (Unit of Work): atómico, sin huecos ni estado fantasma |
+
+### Autorización — matriz RBAC central + default-deny
+
+Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca por `t.procedure` crudo (salvo los `publicProcedure` explícitos: login/refresh/logout):
+
+| Procedimiento | Exige | Falla con |
+|---|---|---|
+| `publicProcedure` | nada | — |
+| `protectedProcedure` | sesión válida (cookie de access) | `UNAUTHORIZED` → **401** |
+| `actionProcedure(action)` | permiso del rol según la matriz | `FORBIDDEN` → **403** |
+
+- La **matriz RBAC** (`common/authz/permissions.ts`) es la única fuente de verdad `rol → acciones`, con regla **default-deny** (lo no permitido explícitamente se niega).
+- tRPC mapea el código de `TRPCError` al status HTTP automáticamente; el `errorFormatter` central expone `code` + `message` (+ errores Zod) sin stacktraces.
+- **RLS es el backstop a nivel de datos** (aislamiento por tenant), independiente del chequeo de permisos.
+- **Frontend:** los guards `beforeLoad` de TanStack Router replican el chequeo (redirigen ante 401 y ocultan/bloquean pantallas por rol, incluso por URL directa). El servidor siempre revalida: el guard del front es solo UX.
 
 ### OWASP top 10 coverage
 
@@ -308,7 +335,7 @@ Stack de seguridad por capas integrado en NestJS.
 | Injection | Prisma parameterized queries + Zod input validation |
 | Broken auth | JWT con expiración corta + refresh tokens + bcrypt |
 | Sensitive data exposure | HTTPS forzado; sin datos de salud almacenados |
-| Broken access control | RLS + guards basados en roles |
+| Broken access control | RLS + RBAC central (matriz rol→acciones, default-deny) → 401/403 |
 | Security misconfiguration | Helmet + CORS estricto |
 | XSS | Zod input sanitization + React auto-escaping |
 | CSRF | JWT en httpOnly cookie o Authorization header |
@@ -325,6 +352,6 @@ El diseño técnico soporta las funcionalidades marcadas como "fase futura" en e
 | Portal del socio | El backend tRPC sirve tanto la SPA admin como una futura app del socio |
 | Otros rubros | Activación de módulos por tenant; módulo Platform maneja la configuración |
 | Multimoneda | Schema Prisma soporta campo de moneda; capa de localización |
-| MFA | Passport.js soporta estrategia TOTP (add-on) |
+| MFA | Estrategia TOTP sobre el `TokenService` propio (sin Passport) |
 | Cloudflare WAF | Se agrega como reverse proxy sin cambios de código |
 | API para terceros | Se agrega capa de controllers REST junto a tRPC |

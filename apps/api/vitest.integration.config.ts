@@ -1,0 +1,33 @@
+import swc from 'unplugin-swc';
+import { defineConfig } from 'vitest/config';
+
+/**
+ * Tests de integración contra una Postgres real (aislamiento por RLS).
+ * Requieren migraciones aplicadas y los roles `app_user` (DATABASE_URL, sujeto
+ * a RLS) y owner (DATABASE_MIGRATION_URL, BYPASSRLS para preparar datos).
+ * Corren en un único proceso y en serie para no mezclar datos entre casos.
+ */
+export default defineConfig({
+  test: {
+    globals: true,
+    root: './',
+    include: ['test/**/*.integration-spec.ts'],
+    environment: 'node',
+    testTimeout: 30000,
+    hookTimeout: 30000,
+    // Corren en serie (un proceso) para no mezclar datos entre specs contra la BD real.
+    fileParallelism: false,
+    pool: 'forks',
+  },
+  plugins: [
+    swc.vite({
+      module: { type: 'es6' },
+      jsc: {
+        parser: { syntax: 'typescript', decorators: true },
+        transform: { legacyDecorator: true, decoratorMetadata: true },
+        target: 'es2023',
+        keepClassNames: true,
+      },
+    }),
+  ],
+});

@@ -53,24 +53,28 @@
 
 | Componente | Detalle |
 |---|---|
-| Monorepo | NestJS (backend) + React/Vite (frontend) + Prisma (ORM) en un solo repositorio |
-| Docker | docker-compose con PostgreSQL + app para desarrollo local |
-| CI/CD | GitHub Actions: lint, test, build Docker image en cada push |
-| Base de datos | Prisma schema: Tenant, User, Role. RLS policies por `tenant_id` |
-| Auth | Passport.js + JWT (`userId`, `tenantId`, `role`). Tenant guard en NestJS. Middleware RLS (`SET app.current_tenant`) |
-| Frontend | React + Vite, TanStack Router, shadcn/ui + Radix. Pantalla de login |
+| Monorepo | pnpm workspaces: NestJS (ESM) + React/Vite + Prisma, en un solo repositorio |
+| Docker | docker-compose con PostgreSQL + api + web para desarrollo local |
+| CI/CD | GitHub Actions: lint, typecheck, tests (unit + integración RLS), build + build de imágenes Docker en cada push |
+| Base de datos | Prisma schema: Tenant, User (rol como enum), RefreshToken, AuditLog. RLS (`ENABLE`+`FORCE`) por `tenant_id`; rol `app_user` no-owner (runtime) vs owner (migración/seed) |
+| Auth | `@nestjs/jwt` + `bcrypt` (sin Passport). JWT (`userId`, `tenantId`, `role`) en cookies httpOnly: access corto + refresh con rotación/revocación. Login/refresh/logout como mutaciones tRPC. Contexto tRPC fija el tenant (RLS) por request |
+| AuthZ | Matriz RBAC central (rol→acciones, default-deny) vía procedimientos base tRPC → 401/403. Guards `beforeLoad` en el front (sin acceso por URL sin rol). Rate limiting por IP en mutaciones públicas de tRPC (`login`/`refresh`) |
+| Health | `@nestjs/terminus`: `/health/live` y `/health/ready` (REST, sin auth; concern de orquestación) |
+| Frontend | React + Vite, TanStack Router (rutas protegidas por rol), shadcn/ui + Radix. Pantalla de login |
 | Seed | Script: tenant de prueba, un usuario por rol (owner, admin, receptionist), datos base |
-| Testing | Configuración del test runner, utilidades de test para multi-tenancy |
+| Testing | Vitest (api y web) + utilidades de test para multi-tenancy |
 
 **Entregables:**
-- Login funcional con multi-tenancy.
+- Login funcional con multi-tenancy (cookies httpOnly + refresh con rotación).
+- Base de auditoría: tabla `AuditLog` + `AuditService` (la consulta/pantalla llega en Fase 1).
+- Sonda de salud (`@nestjs/terminus`) para healthchecks de contenedor/orquestador.
 - Pipeline CI verde.
 - Entorno de desarrollo listo con `docker-compose up`.
 - Seed script que crea datos de prueba.
 
 **Testing:**
-- Unit: configuración del test runner, test de utilidades base.
-- Integration: test de RLS (acceso cruzado entre tenants bloqueado).
+- Unit (Vitest): utilidades base, password/token service, y autorización (401 sin sesión, 403 sin rol).
+- Integration (Vitest): test de RLS (acceso cruzado entre tenants bloqueado) contra Postgres real.
 
 **Criterio de "hecho":**
 - Un usuario puede hacer login y el JWT incluye `tenantId` + `role`.
@@ -392,9 +396,10 @@ Para código que no involucra lógica de negocio compleja:
 
 - **Modular monolith:** cada módulo encapsula controller, service, repository y DTOs. Comunicación entre módulos a través de interfaces definidas.
 - **Prisma como fuente de verdad:** el schema Prisma define los modelos; genera tipos TypeScript y migraciones predecibles.
-- **RLS en cada tabla:** toda tabla con `tenant_id` tiene RLS policy. El middleware de NestJS configura el tenant en cada request.
+- **RLS en cada tabla:** toda tabla con `tenant_id` tiene RLS policy (`ENABLE`+`FORCE`). Una extensión de Prisma Client fija `app.current_tenant` (desde un `AsyncLocalStorage`) en una **transacción interactiva** por operación; las mutaciones que requieren atomicidad usan el Unit of Work `withTenant`. El runtime se conecta con el rol `app_user` (no-owner, sujeto a RLS).
 - **Zod + tRPC:** validación de input en cada procedimiento tRPC con esquemas Zod.
-- **Audit log transversal:** Prisma middleware registra automáticamente quién hizo qué, cuándo, para cuál tenant.
+- **AuthN/AuthZ transversal:** procedimientos base de tRPC (`protected`/`action`) exigen sesión y rol/permiso en cada operación (matriz RBAC central, default-deny) → 401/403.
+- **Audit log transversal (atómico):** `AuditService.record(input, tx)` registra quién hizo qué, cuándo, para cuál tenant, en la **misma transacción** (`withTenant`) que la operación auditada — el cambio y su auditoría commitean o se revierten juntos.
 
 ### 6.2 Código
 
