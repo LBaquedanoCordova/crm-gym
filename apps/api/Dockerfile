@@ -19,13 +19,17 @@ FROM base AS deps
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY packages/shared/package.json packages/shared/package.json
 RUN pnpm install --frozen-lockfile --filter @crm-gym/api...
 
-# ---- Build (genera Prisma Client y compila a dist/) ----
+# ---- Build (compila shared, genera Prisma Client y compila a dist/) ----
 FROM deps AS build
+COPY packages/shared packages/shared
 COPY apps/api apps/api
 COPY tsconfig.base.json tsconfig.base.json
-RUN pnpm --filter @crm-gym/api db:generate \
+# El paquete compartido se compila antes del API (que lo consume ya construido).
+RUN pnpm --filter @crm-gym/shared build \
+  && pnpm --filter @crm-gym/api db:generate \
   && pnpm --filter @crm-gym/api build
 
 # ---- Runtime ----

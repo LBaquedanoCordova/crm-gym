@@ -10,6 +10,11 @@ env:
   NODE_VERSION: '22'
   PNPM_VERSION: '11.9.0'
 
+# Un push nuevo sobre la misma ref cancela la corrida anterior (ahorra minutos).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Rápido primero (fail-fast): lint + typecheck + unit tests + build. Sin BD.
   quality:
@@ -62,6 +67,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @crm-gym/api db:generate
+      # El paquete compartido debe estar compilado para que el API lo resuelva.
+      - run: pnpm --filter @crm-gym/shared build
       # Crea el rol de aplicación (sujeto a RLS) antes de migrar.
       - name: Create app_user role
         run: pnpm --filter @crm-gym/api exec prisma db execute --url "$DATABASE_MIGRATION_URL" --file ../../docker/postgres/ci/01-create-app-role.sql

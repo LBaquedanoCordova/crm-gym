@@ -45,6 +45,7 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN}
       COOKIE_DOMAIN: ${COOKIE_DOMAIN}
       COOKIE_SECURE: ${COOKIE_SECURE}
+      TRUST_PROXY: ${TRUST_PROXY}
     ports:
       - '3000:3000'
     healthcheck:

@@ -14,10 +14,9 @@ build/
 apps/api/src/generated/
 apps/api/node_modules/.prisma/
 
-# Environment / secrets
+# Environment / secrets (la plantilla `env.example` se versiona)
 .env
 .env.*
-!.env.example
 
 # Test / coverage
 coverage/
