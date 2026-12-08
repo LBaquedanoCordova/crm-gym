@@ -1,4 +1,4 @@
-import type { User, UserRole } from '@prisma/client';
+import type { User, UserRole } from '../prisma/client.js';
 
 /** Forma pública de un usuario (lo que ve el cliente). Nunca expone passwordHash. */
 export interface PublicUser {

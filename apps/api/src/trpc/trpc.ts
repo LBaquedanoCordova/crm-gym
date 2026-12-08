@@ -1,5 +1,5 @@
 import { initTRPC, TRPCError } from '@trpc/server';
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../prisma/client.js';
 import superjson from 'superjson';
 import { ZodError } from 'zod';
 import type { TrpcContext } from './context.js';

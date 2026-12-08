@@ -5,7 +5,7 @@ import { RateLimitService, type RateLimitOptions } from '../trpc/rate-limit.serv
 import { toPublicUser } from '../users/user.view.js';
 import { AuthService } from './auth.service.js';
 import { CookieService } from './cookie.service.js';
-import { loginSchema } from './dto/login.schema.js';
+import { loginSchema } from '@crm-gym/shared';
 
 // Límite por IP para mutaciones públicas sensibles (mitiga fuerza bruta).
 const AUTH_RATE_LIMIT: RateLimitOptions = { windowMs: 5 * 60_000, max: 10 };

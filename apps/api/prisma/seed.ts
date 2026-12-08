@@ -1,12 +1,13 @@
-import { PrismaClient, UserRole } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import * as bcrypt from 'bcrypt';
+import { PrismaClient, UserRole } from '../src/prisma/client.js';
 
 // El seed usa la conexión owner (BYPASSRLS) para crear datos sin restricción de RLS.
-const prisma = new PrismaClient({
-  datasources: {
-    db: { url: process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL },
-  },
-});
+const connectionString = process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error('Falta DATABASE_MIGRATION_URL o DATABASE_URL para ejecutar el seed.');
+}
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
 const DEMO_SLUG = 'demo-gym';
 const DEMO_PASSWORD = 'Password123!';

@@ -7,6 +7,15 @@ import { defineConfig } from 'vitest/config';
  * a RLS) y owner (DATABASE_MIGRATION_URL, BYPASSRLS para preparar datos).
  * Corren en un único proceso y en serie para no mezclar datos entre casos.
  */
+
+// En local carga el `.env` de la raíz del monorepo para no exportar variables a
+// mano. En CI el archivo no existe y las variables llegan del entorno del job.
+try {
+  process.loadEnvFile('../../.env');
+} catch {
+  // Sin .env (p. ej. CI): se usan las variables ya presentes en el entorno.
+}
+
 export default defineConfig({
   test: {
     globals: true,

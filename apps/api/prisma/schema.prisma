@@ -4,12 +4,23 @@
 // no-owner (DATABASE_URL) sujeto a RLS; las migraciones/seed usan el rol
 // owner (DATABASE_MIGRATION_URL).
 
+// Generador ESM-first (sin motor Rust): emite el cliente como TypeScript dentro
+// de src/generated/prisma, que se compila junto al backend a dist/. El cliente
+// se conecta mediante un driver adapter (@prisma/adapter-pg) — ver PrismaService.
+// Es el camino por defecto en Prisma 7; aquí se adopta ya para no arrastrar deuda.
 generator client {
-  provider = "prisma-client-js"
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
 }
 
 datasource db {
   provider  = "postgresql"
+  // url: rol de aplicación (app_user, sujeto a RLS). directUrl: rol owner para
+  // migraciones y seed (BYPASSRLS). El runtime se conecta vía adapter con `url`.
   url       = env("DATABASE_URL")
   directUrl = env("DATABASE_MIGRATION_URL")
 }

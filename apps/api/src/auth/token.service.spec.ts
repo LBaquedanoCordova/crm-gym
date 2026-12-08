@@ -1,5 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../prisma/client.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import { TokenService } from './token.service.js';
 

@@ -1,5 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { AppConfigService } from '../config/app-config.service.js';
+import { Prisma, PrismaClient } from './client.js';
 import { getTenantContext } from './tenant-context.js';
 
 /** Cliente transaccional de Prisma (el que reciben los callbacks de `withTenant`). */
@@ -17,7 +19,8 @@ export type TenantTx = Prisma.TransactionClient;
  *
  * `base`/`tx` son el cliente SIN extender: `tx[model][op]` no reentra en la
  * extensión (sin recursión). `set_config(..., true)` es LOCAL a la transacción,
- * así que la conexión del pool queda limpia tras el COMMIT.
+ * así que la conexión del pool queda limpia tras el COMMIT (clave para el
+ * aislamiento multi-tenant bajo un pool de conexiones compartido).
  *
  * Para mutaciones que deben commitear junto a otras escrituras (p. ej. su
  * auditoría), usar `PrismaService.withTenant` (unidad de trabajo atómica).
@@ -46,12 +49,31 @@ function createRlsExtension(base: PrismaClient) {
   });
 }
 
+/** Cliente extendido con la extensión RLS. Su tipo se infiere de la fábrica. */
+function createExtendedClient(base: PrismaClient) {
+  return base.$extends(createRlsExtension(base));
+}
+
+export type ExtendedPrismaClient = ReturnType<typeof createExtendedClient>;
+
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
-  private readonly base = new PrismaClient();
+  /**
+   * Cliente base (sin extender). Se conecta mediante el driver adapter de
+   * node-postgres con `DATABASE_URL` (rol `app_user`, sujeto a RLS). El adapter
+   * gestiona un pool de conexiones; cada transacción interactiva toma una
+   * conexión, fija el GUC LOCAL y la libera limpia al commitear.
+   */
+  private readonly base: PrismaClient;
 
   /** Cliente extendido (RLS auto-escopado por el ALS). Los servicios usan `prisma.db.<model>...`. */
-  readonly db = this.base.$extends(createRlsExtension(this.base));
+  readonly db: ExtendedPrismaClient;
+
+  constructor(config: AppConfigService) {
+    const adapter = new PrismaPg({ connectionString: config.get('DATABASE_URL') });
+    this.base = new PrismaClient({ adapter });
+    this.db = createExtendedClient(this.base);
+  }
 
   /**
    * Unidad de trabajo transaccional para un tenant: abre una transacción
@@ -79,5 +101,3 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.base.$queryRawUnsafe('SELECT 1');
   }
 }
-
-export type ExtendedPrismaClient = PrismaService['db'];

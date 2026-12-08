@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import { randomUUID } from 'node:crypto';
-import type { User } from '@prisma/client';
+import type { User } from '../prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { runWithTenant } from '../prisma/tenant-context.js';
 import { AppConfigService } from '../config/app-config.service.js';
@@ -9,7 +9,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { parseDurationToMs } from '../common/utils/duration.js';
 import { PasswordService } from './password.service.js';
 import { TokenService } from './token.service.js';
-import type { LoginInput } from './dto/login.schema.js';
+import type { LoginInput } from '@crm-gym/shared';
 
 export interface SessionResult {
   user: User;

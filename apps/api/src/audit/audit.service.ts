@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma } from '../prisma/client.js';
 import { getTenantContext } from '../prisma/tenant-context.js';
 import type { TenantTx } from '../prisma/prisma.service.js';
 

@@ -1,4 +1,4 @@
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../../prisma/client.js';
 
 /**
  * Matriz RBAC central (única fuente de verdad). Cada procedimiento tRPC declara

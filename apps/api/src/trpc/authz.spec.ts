@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../prisma/client.js';
 import { actionProcedure, protectedProcedure, router } from './trpc.js';
 import type { AuthenticatedUser, TrpcContext } from './context.js';
 

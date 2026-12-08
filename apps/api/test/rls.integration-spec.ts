@@ -1,19 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient, UserRole } from '@prisma/client';
+import type { AppConfigService } from '../src/config/app-config.service.js';
+import { UserRole } from '../src/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { runWithTenant } from '../src/prisma/tenant-context.js';
-import { createTenantWithUser, cleanupTenants } from './helpers/tenant.js';
+import { createOwnerClient, createTenantWithUser, cleanupTenants } from './helpers/tenant.js';
 
 /**
  * Verifica el aislamiento multi-tenant por RLS y la atomicidad del Unit of Work,
  * contra una Postgres real. Requiere: migraciones aplicadas, rol `app_user`
  * (DATABASE_URL) sujeto a RLS, y rol owner (DATABASE_MIGRATION_URL) con BYPASSRLS.
  */
-const ownerUrl = process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL;
+
+// Config mínima para el PrismaService: debe conectarse con DATABASE_URL (app_user,
+// sujeto a RLS) para que el test ejerza las políticas, no la conexión owner.
+const testConfig = {
+  get: (key: string) => process.env[key],
+} as unknown as AppConfigService;
 
 describe('RLS · aislamiento multi-tenant + Unit of Work (integración)', () => {
-  const owner = new PrismaClient({ datasources: { db: { url: ownerUrl } } });
-  const prisma = new PrismaService();
+  const owner = createOwnerClient();
+  const prisma = new PrismaService(testConfig);
 
   let tenantAId: string;
   let userAId: string;

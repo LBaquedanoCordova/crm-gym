@@ -1,10 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient, UserRole } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient, UserRole } from '../../src/prisma/client.js';
 
 export interface SeededTenant {
   tenantId: string;
   userId: string;
   email: string;
+}
+
+/**
+ * Cliente `owner` (BYPASSRLS) para preparar datos de prueba sin restricción de
+ * RLS. Usa DATABASE_MIGRATION_URL (owner) y, como respaldo, DATABASE_URL.
+ */
+export function createOwnerClient(): PrismaClient {
+  const connectionString = process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error('Falta DATABASE_MIGRATION_URL/DATABASE_URL para los tests de integración.');
+  }
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 }
 
 /**

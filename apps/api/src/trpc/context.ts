@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import type { UserRole } from '@prisma/client';
+import type { UserRole } from '../prisma/client.js';
 
 export interface AuthenticatedUser {
   id: string;

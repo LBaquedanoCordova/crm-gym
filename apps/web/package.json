@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@crm-gym/api": "workspace:*",
+    "@crm-gym/shared": "workspace:*",
     "@hookform/resolvers": "^7.0.12",
     "@radix-ui/react-label": "^2.1.20",
     "@radix-ui/react-slot": "^1.5.3",
@@ -43,6 +44,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.5",
+    "typescript": "6.0.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }

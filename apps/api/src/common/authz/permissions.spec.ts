@@ -1,4 +1,4 @@
-import { UserRole } from '@prisma/client';
+import { UserRole } from '../../prisma/client.js';
 import { can } from './permissions.js';
 
 describe('Matriz RBAC (can)', () => {
