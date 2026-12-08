@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../prisma/client.js';
 import { getTenantContext } from '../prisma/tenant-context.js';
 import type { TenantTx } from '../prisma/prisma.service.js';
@@ -24,10 +24,17 @@ export interface AuditInput {
  */
 @Injectable()
 export class AuditService {
+  private readonly logger = new Logger(AuditService.name);
+
   async record(input: AuditInput, tx: TenantTx): Promise<void> {
     const context = getTenantContext();
     const tenantId = input.tenantId ?? context?.tenantId;
-    if (!tenantId) return;
+    if (!tenantId) {
+      // Un hueco de auditoría debe ser visible, no silencioso: señala un bug de
+      // contexto (operación auditada sin tenant en el ALS ni en el input).
+      this.logger.warn(`Auditoría omitida: falta tenantId para la acción "${input.action}".`);
+      return;
+    }
     const userId = input.userId !== undefined ? input.userId : (context?.userId ?? null);
 
     await tx.auditLog.create({

@@ -106,16 +106,23 @@ export class AuthService {
     const stored = await runWithTenant(tenantId, () =>
       this.prisma.db.refreshToken.findUnique({ where: { id: sid } }),
     );
-    if (!stored || stored.revokedAt || stored.expiresAt.getTime() < Date.now()) {
+
+    // Reutilización de un refresh ya revocado (replay de un token rotado): señal
+    // de robo. Se revoca TODA la familia de sesión del usuario (no solo este sid)
+    // y se audita el evento de seguridad.
+    if (stored?.revokedAt) {
+      await this.revokeSessionFamily(tenantId, userId, 'auth.refresh_reuse_detected');
+      throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sesión inválida.' });
+    }
+    if (!stored || stored.expiresAt.getTime() < Date.now()) {
       throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sesión expirada.' });
     }
 
     const matches = await this.passwords.compare(refreshToken, stored.tokenHash);
     if (!matches) {
-      // Posible reutilización de un token rotado: revoca por seguridad.
-      await this.prisma.withTenant(tenantId, (tx) =>
-        tx.refreshToken.update({ where: { id: sid }, data: { revokedAt: new Date() } }),
-      );
+      // El sid existe y no está revocado, pero el token no coincide: manipulación
+      // o reutilización → revoca la familia por seguridad.
+      await this.revokeSessionFamily(tenantId, userId, 'auth.refresh_reuse_detected');
       throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sesión inválida.' });
     }
 
@@ -128,7 +135,7 @@ export class AuthService {
 
     const prepared = await this.prepareSession(user);
 
-    // Rotación atómica: revocar el token usado y crear el nuevo en una sola tx.
+    // Rotación atómica: revocar el token usado, crear el nuevo y auditar en una tx.
     await this.prisma.withTenant(tenantId, async (tx) => {
       await tx.refreshToken.update({ where: { id: sid }, data: { revokedAt: new Date() } });
       await tx.refreshToken.create({
@@ -140,6 +147,10 @@ export class AuthService {
           expiresAt: prepared.expiresAt,
         },
       });
+      await this.audit.record(
+        { action: 'auth.refresh', entity: 'user', entityId: user.id, tenantId, userId: user.id },
+        tx,
+      );
     });
 
     return { user, accessToken: prepared.accessToken, refreshToken: prepared.refreshToken };
@@ -148,16 +159,42 @@ export class AuthService {
   async logout(refreshToken: string | undefined): Promise<void> {
     if (!refreshToken) return;
     try {
-      const { tenantId, sid } = await this.tokens.verifyRefresh(refreshToken);
-      await this.prisma.withTenant(tenantId, (tx) =>
-        tx.refreshToken.updateMany({
+      const { tenantId, sub: userId, sid } = await this.tokens.verifyRefresh(refreshToken);
+      await this.prisma.withTenant(tenantId, async (tx) => {
+        const result = await tx.refreshToken.updateMany({
           where: { id: sid, revokedAt: null },
           data: { revokedAt: new Date() },
-        }),
-      );
+        });
+        // Audita solo si revocó una sesión activa (evita ruido por doble logout).
+        if (result.count > 0) {
+          await this.audit.record(
+            { action: 'auth.logout', entity: 'user', entityId: userId, tenantId, userId },
+            tx,
+          );
+        }
+      });
     } catch {
       // Token inválido/expirado: no hay nada que revocar.
     }
+  }
+
+  /**
+   * Revoca TODAS las sesiones (refresh tokens) activas del usuario y audita el
+   * evento. Se invoca ante señales de reutilización/robo de un refresh token:
+   * cierra la familia completa para invalidar cualquier sesión derivada.
+   */
+  private async revokeSessionFamily(
+    tenantId: string,
+    userId: string,
+    action: string,
+  ): Promise<void> {
+    await this.prisma.withTenant(tenantId, async (tx) => {
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.audit.record({ action, entity: 'user', entityId: userId, tenantId, userId }, tx);
+    });
   }
 
   /** Firma access + refresh y calcula el hash del refresh (sin tocar la BD). */

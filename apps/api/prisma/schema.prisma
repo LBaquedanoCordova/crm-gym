@@ -84,7 +84,6 @@ model RefreshToken {
 
   @@index([tenantId])
   @@index([userId])
-  @@index([tokenHash])
   @@map("refresh_tokens")
 }
 

@@ -21,6 +21,11 @@ export const envSchema = z.object({
   WEB_ORIGIN: z.string().min(1).default('http://localhost:5173'),
   COOKIE_DOMAIN: z.string().min(1).default('localhost'),
   COOKIE_SECURE: booleanFromString.default(false),
+
+  // Saltos de proxy de confianza para que Express derive la IP real del cliente
+  // (X-Forwarded-For) y el rate limiting por IP funcione. 0 en local (sin proxy);
+  // 1 en producción detrás del proxy de Railway.
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -49,12 +49,17 @@ export class AuthRouter {
           return { user: toPublicUser(user) };
         }),
 
-      logout: publicProcedure.mutation(async ({ ctx }) => {
-        const token = this.cookies.readRefreshToken(ctx.req);
-        await this.auth.logout(token);
-        this.cookies.clearAuthCookies(ctx.res);
-        return { success: true };
-      }),
+      logout: publicProcedure
+        .use(({ ctx, next }) => {
+          this.rateLimiter.hit(`logout:${clientIp(ctx.req)}`, AUTH_RATE_LIMIT);
+          return next();
+        })
+        .mutation(async ({ ctx }) => {
+          const token = this.cookies.readRefreshToken(ctx.req);
+          await this.auth.logout(token);
+          this.cookies.clearAuthCookies(ctx.res);
+          return { success: true };
+        }),
     });
   }
 }

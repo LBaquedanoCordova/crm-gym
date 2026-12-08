@@ -8,6 +8,7 @@ import { AppConfigService } from './config/app-config.service.js';
 import { CookieService } from './auth/cookie.service.js';
 import { TokenService } from './auth/token.service.js';
 import { TrpcRouter } from './trpc/trpc.router.js';
+import { RateLimitService } from './trpc/rate-limit.service.js';
 import { createTrpcMiddleware } from './trpc/trpc.middleware.js';
 
 async function bootstrap(): Promise<void> {
@@ -21,6 +22,9 @@ async function bootstrap(): Promise<void> {
 
   // Monta la API tRPC sobre la instancia Express subyacente.
   const expressApp = app.getHttpAdapter().getInstance() as Express;
+  // Deriva la IP real del cliente (X-Forwarded-For) detrás del proxy de Railway,
+  // para que el rate limiting por IP de /trpc no colapse a todos en un bucket.
+  expressApp.set('trust proxy', config.get('TRUST_PROXY'));
   const trpcRouter = app.get(TrpcRouter);
   expressApp.use(
     '/trpc',
@@ -28,6 +32,7 @@ async function bootstrap(): Promise<void> {
       appRouter: trpcRouter.createAppRouter(),
       tokenService: app.get(TokenService),
       cookieService: app.get(CookieService),
+      rateLimiter: app.get(RateLimitService),
     }),
   );
 
