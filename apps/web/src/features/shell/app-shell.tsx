@@ -1,4 +1,5 @@
 import { Link, Outlet, useNavigate } from '@tanstack/react-router';
+import { TEAM_MANAGER_ROLES } from '@crm-gym/shared';
 import { Button } from '@/components/ui/button';
 import { trpc } from '@/lib/trpc';
 import { useLogout } from '../auth/use-auth';
@@ -10,11 +11,12 @@ export function AppShell() {
   // El guard _authed garantiza sesión; whoami ya está en caché.
   const { data: user } = trpc.users.whoami.useQuery(undefined, { staleTime: Infinity });
 
-  const canManageTeam = user?.role === 'OWNER' || user?.role === 'ADMIN';
+  const canManageTeam = !!user && TEAM_MANAGER_ROLES.includes(user.role);
 
-  const onLogout = async () => {
-    await logout.mutateAsync();
-    await navigate({ to: '/login' });
+  // `onSettled` (en useLogout) limpia la sesión del cliente pase lo que pase;
+  // aquí solo navegamos al cerrar, sin dejar al usuario atrapado si el server falla.
+  const onLogout = () => {
+    logout.mutate(undefined, { onSettled: () => void navigate({ to: '/login' }) });
   };
 
   return (

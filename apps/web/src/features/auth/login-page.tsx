@@ -1,7 +1,7 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
 import { useNavigate, useSearch } from '@tanstack/react-router';
+import { loginSchema, type LoginInput } from '@crm-gym/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,25 +14,18 @@ import {
 } from '@/components/ui/card';
 import { useLogin } from './use-auth';
 
-// Espeja el schema del backend (apps/api/src/auth/dto/login.schema.ts).
-const loginFormSchema = z.object({
-  tenantSlug: z.string().min(1, 'El gimnasio es requerido.'),
-  email: z.string().email('Correo inválido.'),
-  password: z.string().min(1, 'La contraseña es requerida.'),
-});
-type LoginForm = z.infer<typeof loginFormSchema>;
-
 export function LoginPage() {
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { redirect?: string };
+  // `strict: false` expone el search combinado (incluye `redirect?` de /login) ya tipado.
+  const search = useSearch({ strict: false });
   const login = useLogin();
 
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<LoginForm>({
-    resolver: zodResolver(loginFormSchema),
+  } = useForm<LoginInput>({
+    resolver: zodResolver(loginSchema),
     defaultValues: { tenantSlug: '', email: '', password: '' },
   });
 
@@ -47,7 +40,7 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Iniciar sesión</CardTitle>
+          <CardTitle as="h1">Iniciar sesión</CardTitle>
           <CardDescription>CRM Gimnasios — accede a tu panel.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -58,10 +51,11 @@ export function LoginPage() {
                 id="tenantSlug"
                 autoComplete="organization"
                 aria-invalid={!!errors.tenantSlug}
+                aria-describedby={errors.tenantSlug ? 'tenantSlug-error' : undefined}
                 {...register('tenantSlug')}
               />
               {errors.tenantSlug && (
-                <p className="text-sm text-[var(--color-destructive)]">
+                <p id="tenantSlug-error" className="text-sm text-[var(--color-destructive)]">
                   {errors.tenantSlug.message}
                 </p>
               )}
@@ -74,10 +68,13 @@ export function LoginPage() {
                 type="email"
                 autoComplete="email"
                 aria-invalid={!!errors.email}
+                aria-describedby={errors.email ? 'email-error' : undefined}
                 {...register('email')}
               />
               {errors.email && (
-                <p className="text-sm text-[var(--color-destructive)]">{errors.email.message}</p>
+                <p id="email-error" className="text-sm text-[var(--color-destructive)]">
+                  {errors.email.message}
+                </p>
               )}
             </div>
 
@@ -88,10 +85,11 @@ export function LoginPage() {
                 type="password"
                 autoComplete="current-password"
                 aria-invalid={!!errors.password}
+                aria-describedby={errors.password ? 'password-error' : undefined}
                 {...register('password')}
               />
               {errors.password && (
-                <p className="text-sm text-[var(--color-destructive)]">
+                <p id="password-error" className="text-sm text-[var(--color-destructive)]">
                   {errors.password.message}
                 </p>
               )}

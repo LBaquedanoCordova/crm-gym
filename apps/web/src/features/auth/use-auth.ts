@@ -5,7 +5,7 @@ import { trpc } from '@/lib/trpc';
 import type { AuthState, SessionUser } from './auth-types';
 
 /** Query key del `whoami` en el cache de React Query (la que usa `useQuery`/`setData`). */
-const whoamiQueryKey = () => getQueryKey(trpc.users.whoami, undefined, 'query');
+export const whoamiQueryKey = () => getQueryKey(trpc.users.whoami, undefined, 'query');
 
 /**
  * Deriva el estado de sesión leyendo `whoami` directamente del cache de React
@@ -57,14 +57,15 @@ export function useLogin() {
 }
 
 /**
- * Mutación de logout. Elimina `whoami` del cache para cerrar la sesión: no se
- * usa `setData(undefined)` porque React Query ignora un valor `undefined` (no
- * borraría la sesión). `removeQueries` la purga de inmediato, sin refetch.
+ * Mutación de logout. Limpia `whoami` del cache en `onSettled` (pase lo que
+ * pase): aunque el backend falle, la sesión se cierra en el cliente y el usuario
+ * no queda atrapado. No se usa `setData(undefined)` porque React Query ignora un
+ * valor `undefined`; `removeQueries` la purga de inmediato, sin refetch.
  */
 export function useLogout() {
   const queryClient = useQueryClient();
   return trpc.auth.logout.useMutation({
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.removeQueries({ queryKey: whoamiQueryKey(), exact: true });
     },
   });

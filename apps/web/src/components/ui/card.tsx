@@ -17,8 +17,14 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
   return <div className={cn('flex flex-col gap-1.5 p-6', className)} {...props} />;
 }
 
-export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h1 className={cn('text-xl font-semibold tracking-tight', className)} {...props} />;
+// `as` permite fijar el nivel de encabezado correcto por página (una sola <h1>
+// por vista); por defecto <h2> para no romper la jerarquía al anidar tarjetas.
+export function CardTitle({
+  as: Comp = 'h2',
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLHeadingElement> & { as?: React.ElementType }) {
+  return <Comp className={cn('text-xl font-semibold tracking-tight', className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {

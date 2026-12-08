@@ -2,15 +2,41 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  Link,
   Outlet,
   redirect,
 } from '@tanstack/react-router';
+import { TEAM_MANAGER_ROLES } from '@crm-gym/shared';
 import type { RouterContext } from '@/features/auth/auth-types';
 import { readAuthState } from '@/features/auth/use-auth';
 import { LoginPage } from '@/features/auth/login-page';
 import { AppShell } from '@/features/shell/app-shell';
 import { HomePage } from '@/features/home/home-page';
 import { TeamPage } from '@/features/team/team-page';
+
+function NotFound() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-2 p-4 text-center">
+      <h1 className="text-xl font-semibold">Página no encontrada</h1>
+      <Link to="/" className="text-sm underline">
+        Volver al inicio
+      </Link>
+    </div>
+  );
+}
+
+function RouteError({ error }: { error: unknown }) {
+  const message = error instanceof Error ? error.message : 'Error inesperado.';
+  return (
+    <div
+      role="alert"
+      className="flex min-h-screen flex-col items-center justify-center gap-2 p-4 text-center"
+    >
+      <h1 className="text-xl font-semibold">Algo salió mal</h1>
+      <p className="text-sm text-[var(--color-muted-foreground)]">{message}</p>
+    </div>
+  );
+}
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
@@ -54,7 +80,7 @@ const teamRoute = createRoute({
   path: '/team',
   beforeLoad: ({ context }) => {
     const role = readAuthState(context.queryClient).user?.role;
-    if (role !== 'OWNER' && role !== 'ADMIN') {
+    if (!role || !TEAM_MANAGER_ROLES.includes(role)) {
       throw redirect({ to: '/' });
     }
   },
@@ -74,6 +100,8 @@ export const router = createRouter({
   routeTree,
   context: defaultContext,
   defaultPreload: 'intent',
+  defaultNotFoundComponent: NotFound,
+  defaultErrorComponent: ({ error }) => <RouteError error={error} />,
 });
 
 declare module '@tanstack/react-router' {
