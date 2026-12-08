@@ -47,7 +47,9 @@
 
 ## 4. Fases de desarrollo
 
-### Fase 0: Fundación técnica
+### Fase 0: Fundación técnica — ✅ Completa
+
+> **Estado (2026-12-08):** completa y verificada. Build, lint, typecheck y tests (unit + integración RLS/auth) en verde; entorno Docker homologado. Ver "Refinamientos aplicados al cierre" al final de esta sección.
 
 **Alcance:**
 
@@ -82,6 +84,20 @@
 - Pipeline CI ejecuta lint + tests en cada push y pasa.
 - `docker-compose up` levanta el entorno completo funcional.
 - Seed script crea tenant + usuarios de prueba.
+
+**Refinamientos aplicados al cierre (sin deuda técnica arrastrada):**
+
+- **Sesión end-to-end:** auto-refresh transparente en el cliente tRPC (la sesión no muere al expirar el access); logout robusto que limpia el estado local aunque el servidor falle.
+- **Seguridad de auth:** `trust proxy` configurable para derivar la IP real (rate limiting correcto tras proxy); revocación de **toda la familia de sesión** ante detección de reuso de refresh token; auditoría de `refresh`/`logout`/reuso; límite baseline por IP en todo `/trpc` además del estricto en `login`/`refresh`.
+- **Contratos compartidos:** paquete `@crm-gym/shared` (schema Zod de login + constantes de roles) consumido por back y front, sin duplicación.
+- **Prisma:** adopción del generador `prisma-client` (ESM) con `output` explícito y driver adapter `@prisma/adapter-pg`, preservando las semánticas de RLS.
+- **Tests de lógica crítica:** integración de auth (rotación, reuso→revocación de familia, logout idempotente) y tests de guards del front (auth, rol, reverse-guard de login, auto-refresh).
+- **a11y / UX:** estados de carga/error/vacío, `aria-describedby` en errores de formulario, `<caption>`/`scope` en tablas, `aria-live` en loaders, error boundary y not-found a nivel router; ESLint con reglas de hooks y a11y en CI.
+- **Decisión CSRF:** `SameSite=Lax` + CORS estricto como suficiente para Fase 0, documentada (token CSRF explícito → Fase 6).
+
+> **Fuera de alcance de Fase 0 (correcto, documentado):** build de producción del web (Fase 5), store de rate-limit distribuido y denylist de access tokens (Fase 5/6), observabilidad (fase futura), token CSRF explícito y revisión OWASP completa (Fase 6).
+
+**Nota:** las librerías de UI de datos (TanStack Table, Recharts) se incorporan en las fases con tablas y dashboard (1 y 3); en Fase 0 no se usan aún.
 
 ---
 

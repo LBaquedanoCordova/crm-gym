@@ -22,9 +22,11 @@
 | Deployment | Docker + GitHub Actions CI/CD |
 | Backups | Railway managed + pg_dump → Cloudflare R2 |
 | Security | Helmet + Throttler + bcrypt + CORS + Zod + RBAC (matriz central) + Audit log |
-| Testing | Vitest (api y web); integración RLS contra Postgres real |
+| Testing | Vitest (api y web); integración RLS + auth contra Postgres real |
 
 > **Nota de versiones (Fase 0):** NestJS 12 (ESM puro), Prisma 6, TypeScript 6.0.3 fijo en todo el monorepo, tRPC 11, React 19 + Vite 8. NestJS 12 se distribuye como ESM, por lo que el backend es un proyecto ESM nativo (`"type": "module"`, `nodenext`) y el runner de tests es Vitest (no Jest) en ambos paquetes.
+
+> **Contratos compartidos (Fase 0):** el paquete `@crm-gym/shared` (ESM, compilado con `tsc`) contiene los contratos que back y front deben compartir sin duplicar: el schema Zod de login y las constantes/derivados de roles (`ROLES`, `ROLE_LABELS`, `TEAM_MANAGER_ROLES`). Evita que el schema de validación o la lista de roles se desincronicen entre `apps/api` y `apps/web`. El orden de build topológico (`shared` antes que `api`/`web`) lo resuelve pnpm; los scripts de raíz compilan `shared` primero.
 
 ---
 
@@ -98,6 +100,12 @@ Schema declarativo como fuente de verdad. Genera tipos TypeScript perfectos y mi
 **Ventaja:** autocompletado total, errores en compile-time, migraciones robustas.
 **Desventaja:** agrega una capa de abstracción; queries SQL crudos menos ergonómicos que alternativas SQL-first.
 
+### Generador y driver adapter (Fase 0)
+
+En un monorepo ESM puro se adopta el nuevo generador **`prisma-client`** (ESM-first) con `output` explícito a `apps/api/src/generated/prisma` (código generado, ignorado en git y regenerado en cada build/CI). Este generador no usa el engine binario por defecto: requiere un **driver adapter**, por lo que el cliente se instancia con `@prisma/adapter-pg` sobre un `Pool` de `pg`.
+
+El adapter **no cambia las semánticas de RLS**: la extensión de RLS sigue abriendo una transacción interactiva por operación y fijando el GUC LOCAL (`set_config('app.current_tenant', …, true)`), de modo que la conexión del pool vuelve limpia tras el COMMIT y el aislamiento por tenant se mantiene fail-closed (ver §3). El rol de conexión sigue siendo `app_user` (no-owner) en runtime y owner en migración/seed.
+
 ---
 
 ## 7. API — tRPC
@@ -145,6 +153,9 @@ Auth propio con `@nestjs/jwt` (firma/verificación de JWT) y `bcrypt` (hash de c
 
 - **Access token** de vida corta (~15 min) y **refresh token** de vida larga con **rotación + revocación** (hash del refresh guardado en la tabla `RefreshToken`).
 - Ambos viajan en **cookies httpOnly** (nunca en JS): el adapter Express de tRPC v11 expone `ctx.res`, así que `auth.login`/`refresh`/`logout` setean y limpian las cookies. `SameSite=Lax`; `Secure` en producción (HTTPS).
+- **Rotación con detección de reuso:** cada `refresh` revoca el token presentado y emite uno nuevo. Si llega un refresh **ya revocado** o con hash que no coincide (señal de robo/replay), se **revoca toda la familia de sesión** del usuario y se audita `auth.refresh_reuse_detected`. `login`, `refresh`, `logout` y la detección de reuso se auditan dentro de la misma transacción `withTenant`.
+- **Auto-refresh transparente en el front:** un `TRPCLink` personalizado detecta `UNAUTHORIZED` en operaciones que no son `auth.*`, llama a `auth.refresh` una sola vez (deduplicado con una promesa compartida) y reintenta la operación original; si el refresh falla, purga el cache de sesión y redirige a `/login`. El entregable de sesión queda funcional end-to-end (la sesión no muere en silencio al expirar el access).
+- **Trade-off (documentado):** el access token no se revoca en logout — es el modelo estándar de JWT stateless, mitigado con TTL corto (≤ 15 min). Una denylist de access tokens es hardening de fase posterior (Fase 5/6).
 
 ### Token structure
 
@@ -152,11 +163,13 @@ Auth propio con `@nestjs/jwt` (firma/verificación de JWT) y `bcrypt` (hash de c
 {
   "sub": "user-uuid",
   "tenantId": "tenant-uuid",
-  "role": "owner | admin | receptionist",
+  "role": "OWNER | ADMIN | RECEPTIONIST",
   "iat": 1234567890,
   "exp": 1234567890
 }
 ```
+
+> El valor de `role` es el del enum `UserRole` de Prisma, en **MAYÚSCULAS** (`OWNER`, `ADMIN`, `RECEPTIONIST`). Las etiquetas legibles (Dueño, Administrador, Recepción) se derivan en `@crm-gym/shared` (`ROLE_LABELS`).
 
 ### Roles (fixed in MVP)
 
@@ -304,7 +317,7 @@ Stack de seguridad por capas integrado en NestJS.
 | Layer | Tool | Purpose |
 |---|---|---|
 | HTTP headers | Helmet | CSP, HSTS, X-Frame-Options |
-| Rate limiting | @nestjs/throttler (rutas Nest) + rate-limit en la capa tRPC | Límites por IP; el endpoint `/trpc` (mutaciones públicas `login`/`refresh`) tiene su propio limitador por IP, ya que se monta como middleware Express. Store en memoria (Fase 0) → distribuido (Fase 5) |
+| Rate limiting | @nestjs/throttler (rutas Nest) + rate-limit en la capa tRPC | Límite **estricto** por IP en mutaciones públicas (`login`/`refresh`/`logout`) **y** un límite **baseline** por IP en todo `/trpc` (cubre futuras mutaciones), ya que `/trpc` se monta como middleware Express. La IP real se deriva con `trust proxy` (`TRUST_PROXY`: 0 en local, 1 tras el proxy de Railway) para que el bucket no colapse detrás del proxy. Store en memoria (Fase 0) → distribuido (Fase 5) |
 | Passwords | bcrypt | Hash de contraseñas (argon2 como upgrade futuro) |
 | CORS | NestJS CORS | Estricto, solo dominio del frontend |
 | Input validation | Zod | Validación de schema en cada procedimiento tRPC |
@@ -338,7 +351,7 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 | Broken access control | RLS + RBAC central (matriz rol→acciones, default-deny) → 401/403 |
 | Security misconfiguration | Helmet + CORS estricto |
 | XSS | Zod input sanitization + React auto-escaping |
-| CSRF | JWT en httpOnly cookie o Authorization header |
+| CSRF | Cookies `SameSite=Lax` + CORS estricto (origen único con credenciales). Suficiente en Fase 0; token CSRF explícito (double-submit / header) → hardening Fase 6 |
 
 ---
 
