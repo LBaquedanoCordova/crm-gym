@@ -306,14 +306,15 @@ pnpm --filter @crm-gym/api test:int     # integración (necesita Postgres)
 
 ## CI/CD
 
-GitHub Actions (`.github/workflows/ci.yml`):
+GitHub Actions (`.github/workflows/ci.yml`), con jobs separados que comparten una acción composite (`.github/actions/setup`):
 
-- **quality** (sin BD): lint → typecheck → unit tests → build. Fail-fast.
-- **integration**: levanta Postgres, crea el rol `app_user`, migra (RLS + GRANTs) y corre los tests de integración.
-- **docker**: build de las imágenes con cache de capas.
+- **Prettier** / **ESLint** / **Typecheck** / **Unit tests + build**: checks rápidos sin BD, en paralelo.
+- **Integration (RLS + auth)**: levanta Postgres, crea el rol `app_user`, migra (RLS + GRANTs) y corre los tests de integración. Depende de `typecheck` (fail-fast).
+- **Docker build**: construye las imágenes de API y web con caché de capas GHA (`type=gha`). Depende de lint/typecheck/unit.
+- **Security**: `dependency-review` en PRs (corta dependencias vulnerables) + `pnpm audit` informativo.
 - `concurrency` con `cancel-in-progress`: un push nuevo sobre la misma rama cancela la corrida anterior.
 
-Deploy a Railway → Fase 5.
+La rama `main` está protegida: requiere PR y que todos los checks estén en verde (y la rama al día) antes del merge. E2E (Playwright) llega en Fase 3; el deploy a Railway (CD) en Fase 5.
 
 ---
 
