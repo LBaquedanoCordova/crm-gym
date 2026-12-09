@@ -6,9 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+# Mínimo privilegio por defecto (se eleva por job solo si hace falta).
+permissions:
+  contents: read
+
 env:
   NODE_VERSION: '22'
-  PNPM_VERSION: '11.9.0'
 
 # Un push nuevo sobre la misma ref cancela la corrida anterior (ahorra minutos).
 concurrency:
@@ -16,29 +19,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Rápido primero (fail-fast): lint + typecheck + unit tests + build. Sin BD.
-  quality:
+  # ---- Checks rápidos (sin BD), en paralelo: feedback inmediato ----
+  format:
+    name: Prettier
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v5
+      - uses: ./.github/actions/setup
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # El cliente Prisma se genera para que el typecheck del api resuelva @prisma/client.
-      - run: pnpm --filter @crm-gym/api db:generate
+      - run: pnpm format:check
+
+  lint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - run: pnpm lint
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          prisma-generate: 'true'
       - run: pnpm typecheck
+
+  unit:
+    name: Unit tests + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          prisma-generate: 'true'
       - run: pnpm test
       - run: pnpm build
 
-  # Integración: aislamiento multi-tenant por RLS contra una Postgres real.
+  # ---- Integración: aislamiento multi-tenant por RLS + auth, contra Postgres real ----
   integration:
+    name: Integration (RLS + auth)
     runs-on: ubuntu-latest
+    needs: [typecheck] # fail-fast: no levanta BD si el código no compila
     services:
       postgres:
         image: postgres:17
@@ -56,17 +85,16 @@ jobs:
     env:
       DATABASE_URL: postgresql://app_user:app_password@localhost:5432/crm_gym?schema=public
       DATABASE_MIGRATION_URL: postgresql://crm_owner:owner_password@localhost:5432/crm_gym?schema=public
+      # Valores de PRUEBA para la BD efímera de CI (no son secretos de producción):
+      # el AppConfigModule que arrancan los tests de auth los exige (>=32 chars).
+      JWT_ACCESS_SECRET: ci-access-secret-0123456789abcdef0123456789
+      JWT_REFRESH_SECRET: ci-refresh-secret-0123456789abcdef0123456789
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v5
+      - uses: ./.github/actions/setup
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @crm-gym/api db:generate
+          prisma-generate: 'true'
       # El paquete compartido debe estar compilado para que el API lo resuelva.
       - run: pnpm --filter @crm-gym/shared build
       # Crea el rol de aplicación (sujeto a RLS) antes de migrar.
@@ -76,13 +104,48 @@ jobs:
       - run: pnpm --filter @crm-gym/api db:migrate
       - run: pnpm --filter @crm-gym/api test:int
 
-  # Construye las imágenes Docker (sin push; el deploy es Fase 5).
+  # ---- Imágenes Docker (sin push; el deploy es Fase 5), con caché de capas GHA ----
   docker:
+    name: Docker build
     runs-on: ubuntu-latest
-    needs: [quality]
+    needs: [lint, typecheck, unit] # fail-fast: no construye si lo básico falla
     steps:
       - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
       - name: Build API image
-        run: docker build -f apps/api/Dockerfile -t crm-gym-api:ci .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: false
+          tags: crm-gym-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
       - name: Build Web image
-        run: docker build -f apps/web/Dockerfile -t crm-gym-web:ci .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: false
+          tags: crm-gym-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+  # ---- Seguridad de dependencias ----
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Corta merges que introduzcan dependencias vulnerables (solo en PRs).
+      - name: Dependency review
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+      # Auditoría informativa del árbol instalado (no bloquea).
+      - name: pnpm audit
+        run: pnpm audit --audit-level=high || true
