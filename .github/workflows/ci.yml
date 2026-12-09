@@ -159,15 +159,6 @@ jobs:
           fail-on-severity: high
           fail-on-scopes: runtime
           comment-summary-in-pr: on-failure
-          # Aceptación de riesgo TRANSITORIA (solo para fusionar el PR bootstrap de
-          # Fase 0, que introduce todo el árbol de dependencias de golpe): 2 advisories
-          # 'high' del cargador de config del CLI de Prisma (@prisma/config → effect
-          # ReDoS, deepmerge-ts). GitHub las clasifica como runtime, pero no son
-          # alcanzables por el servicio (solo parsing de config en migrate/generate) y
-          # no tienen fix upstream (effect sigue pineado incluso en Prisma 7).
-          # RETIRAR tras el merge (ya quedan de baseline y no reaparecen en el diff);
-          # o antes si Prisma actualiza effect≥3.22.1 (Dependabot lo avisará).
-          allow-ghsas: GHSA-7589-6fvf-x4pw, GHSA-ggr8-5vv4-36mx
       # Auditoría del árbol completo (incluye dev tooling): visibilidad, NO gatea.
       # El corte real de merges lo hace el diff-review de arriba.
       - name: pnpm audit (informativo)
