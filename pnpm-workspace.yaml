@@ -1,6 +1,10 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+# No reinstalar automáticamente antes de `pnpm run`/`exec`. Local y CI instalan
+# de forma explícita; además evita que el contenedor dev del web (node_modules
+# por volúmenes anónimos sobre bind-mount) intente purgar/reinstalar sin TTY.
+verifyDepsBeforeRun: false
 allowBuilds:
   '@parcel/watcher': true
   '@prisma/client': true

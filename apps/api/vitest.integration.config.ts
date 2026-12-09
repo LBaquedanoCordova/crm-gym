@@ -22,8 +22,12 @@ export default defineConfig({
     root: './',
     include: ['test/**/*.integration-spec.ts'],
     environment: 'node',
-    testTimeout: 30000,
-    hookTimeout: 30000,
+    // Integración contra Postgres real: el primer caso paga el arranque en frío
+    // (init de Nest + primera query del engine Prisma + carga nativa de bcrypt +
+    // primera transacción interactiva), que en máquinas lentas supera 30s. El
+    // login en estado estable es rápido; este margen cubre solo ese coste único.
+    testTimeout: 60000,
+    hookTimeout: 60000,
     // Corren en serie (un proceso) para no mezclar datos entre specs contra la BD real.
     fileParallelism: false,
     pool: 'forks',

@@ -71,11 +71,15 @@ services:
     ports:
       - '5173:5173'
     volumes:
-      # Código en vivo + volúmenes anónimos que preservan node_modules del workspace.
+      # Código en vivo + volúmenes anónimos que preservan node_modules del workspace
+      # (resolución pnpm consistente con la imagen) y el dist de @crm-gym/shared
+      # compilado en la imagen (no los tapa el bind-mount).
       - ./:/app
       - /app/node_modules
       - /app/apps/web/node_modules
       - /app/apps/api/node_modules
+      - /app/packages/shared/node_modules
+      - /app/packages/shared/dist
 
 volumes:
   pgdata:
