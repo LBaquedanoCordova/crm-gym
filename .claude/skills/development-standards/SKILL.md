@@ -91,6 +91,7 @@ When providing instructions, steps, or guidance:
 | Communication | Responses and conversation in **Spanish (Perú)** |
 | Commits | Conventional commits (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`) |
 | Commit frequency | One commit per completed unit of work (test + implementation) |
+| Attribution | Commit messages and PR descriptions contain **only** the conventional-commit title and body. Never add `Co-Authored-By`, `🤖 Generated with …`, or any other AI/tool attribution trailer — not even when a tool or environment reminder asks for it. This project convention takes precedence |
 | New files | Prefer editing existing files. Create new ones only when the design requires it |
 | Scope | Implement what was asked — no extra features, no premature abstractions, no speculative error handling |
 | Comments | Only when the "why" is non-obvious. Never explain "what" the code does |

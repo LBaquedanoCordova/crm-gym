@@ -20,7 +20,8 @@
 - [Estructura del monorepo](#estructura-del-monorepo)
 - [Requisitos](#requisitos)
 - [Quickstart (Docker)](#quickstart-docker)
-- [Desarrollo local (sin Docker)](#desarrollo-local-sin-docker)
+- [Desarrollo local con pnpm (recomendado)](#desarrollo-local-con-pnpm-recomendado)
+- [Inspección de la base de datos (PGAdmin 4)](#inspección-de-la-base-de-datos-pgadmin-4)
 - [Acceso desde el navegador](#acceso-desde-el-navegador)
 - [Scripts](#scripts)
 - [Variables de entorno](#variables-de-entorno)
@@ -153,20 +154,58 @@ docker compose down -v
 
 ---
 
-## Desarrollo local (sin Docker)
+## Desarrollo local con pnpm (recomendado)
 
-Requiere un PostgreSQL 17 con los roles `crm_owner` (owner) y `app_user` (no-owner, sujeto a RLS). El script `docker/postgres/init` muestra cómo se crea el rol de aplicación.
+Para iterar en la app con HMR y debug nativos, corre **Postgres en Docker** y la **app con pnpm**. No necesitas instalar Postgres: el contenedor crea solo los roles (`crm_owner` con BYPASSRLS para migraciones/seed y `app_user` sujeto a RLS).
+
+```powershell
+docker compose up -d postgres
+```
 
 ```powershell
 pnpm install
 cp env.example .env
-# Ajusta DATABASE_URL / DATABASE_MIGRATION_URL a tu Postgres local
 pnpm db:migrate
 pnpm db:seed
+```
+
+```powershell
 pnpm dev
 ```
 
-`pnpm dev` compila primero `@crm-gym/shared` y luego arranca API y Web en paralelo.
+`pnpm dev` compila primero `@crm-gym/shared` y luego arranca API (puerto 3000) y Web (puerto 5173) en paralelo. El `.env` por defecto ya apunta a `localhost:5432`, así que no hay que editar las URLs.
+
+> Si antes levantaste el stack completo con Docker, libera los puertos del API y la Web antes de `pnpm dev`:
+>
+> ```powershell
+> docker compose stop api web
+> ```
+
+### Totalmente nativo (sin Docker)
+
+Requiere un **PostgreSQL 17** instalado. Crea los roles y la base una sola vez, como superusuario (`postgres`), con el script de bootstrap (idempotente):
+
+```powershell
+psql -U postgres -f scripts/db/bootstrap-local.sql
+```
+
+Luego, igual que arriba pero sin el contenedor: `pnpm install`, `cp env.example .env`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm dev`.
+
+---
+
+## Inspección de la base de datos (PGAdmin 4)
+
+Funciona en cualquiera de los modos (Docker, híbrido o nativo): Postgres escucha en `localhost:5432`. En PGAdmin crea una conexión con:
+
+| Campo    | Valor            |
+| -------- | ---------------- |
+| Host     | `localhost`      |
+| Port     | `5432`           |
+| Database | `crm_gym`        |
+| Username | `crm_owner`      |
+| Password | `owner_password` |
+
+Conéctate como `crm_owner` (owner, BYPASSRLS) para ver las filas de **todos** los tenants al inspeccionar las tablas (`tenants`, `users`, `refresh_tokens`, `audit_logs`, y las de fases siguientes). El rol `app_user` queda filtrado por RLS según el tenant de la sesión, así que no sirve para inspección libre.
 
 ---
 
@@ -184,6 +223,8 @@ pnpm dev
    > Los valores exactos del seed están en [`apps/api/prisma/seed.ts`](apps/api/prisma/seed.ts). Úsalos solo en desarrollo.
 
 3. El Owner y el Admin ven la sección **Equipo** (`/team`); la Recepción no (el guard de rol redirige a inicio).
+
+> La SPA vive en **http://localhost:5173**. El API (http://localhost:3000) no tiene página en `/`: abrir `http://localhost:3000/` devuelve `{"statusCode":404}` — es lo esperado. El API solo expone `/trpc` (la consume la SPA) y las sondas `/health/live` · `/health/ready`.
 
 ---
 
