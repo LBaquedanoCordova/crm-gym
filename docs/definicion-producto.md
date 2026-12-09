@@ -8,7 +8,7 @@
 
 **Propuesta de valor:** centralizar en un solo lugar el control de **pagos y morosidad**, el **acceso y la asistencia**, la **gestión de clientes** y los **reportes/estadísticas**, con un sistema que trabaja solo en segundo plano: recuerda a los clientes su vencimiento, confirma los pagos y da la bienvenida a los nuevos, todo automático por WhatsApp. El gimnasio que lo necesite puede emitir boletas electrónicas válidas ante SUNAT, sin pagar nada adicional.
 
-**Mensaje central:** *"Reduce tu morosidad y retén a tus clientes sin trabajo manual. Todo incluido, un solo pago."*
+**Mensaje central:** _"Reduce tu morosidad y retén a tus clientes sin trabajo manual. Todo incluido, un solo pago."_
 
 **Qué se mantiene del modelo presencial:** el cobro es **presencial en caja** (Yape/Plin/efectivo, sin tarjeta); el sistema solo registra el pago. No hay pasarela, ni cobro en línea, ni débito recurrente.
 
@@ -19,6 +19,7 @@
 **Modelo de cliente del CRM:** se vende a terceros desde el inicio. El que paga por el CRM es el dueño del gimnasio.
 
 **Perfiles de usuario:**
+
 - **Dueño/a:** responsable del negocio; necesita visión completa, incluidos reportes financieros y configuración.
 - **Administrador/a:** gestiona la operación; acceso casi total salvo configuración sensible.
 - **Recepcionista:** atención diaria en el mostrador (inscribir, cobrar, marcar ingresos, ver vencimientos) más algunos reportes básicos.
@@ -28,6 +29,7 @@
 ## 3. Alcance
 
 ### 3.1 Qué hace
+
 - Opera **alojado en la nube 24/7** de forma centralizada, con **entorno aislado por gimnasio**.
 - Gestiona la ficha de clientes (socios) con su historial completo.
 - Administra membresías (planes por tiempo, pase diario y congelamiento), con planes y precios configurables por cada negocio.
@@ -44,6 +46,7 @@
 - Realiza **respaldo automático diario** de los datos.
 
 ### 3.2 Qué NO hace (exclusiones explícitas)
+
 - **No cobra en línea** ni integra pasarelas de pago (el cobro real ocurre por fuera; el sistema solo registra).
 - **No tiene cobro recurrente/débito automático**; la renovación sigue siendo presencial.
 - **No envía SMS ni correo automático** (el único canal automático es WhatsApp).
@@ -62,12 +65,14 @@
 ### 3.3 Fases
 
 **Lanzamiento:**
+
 - Todos los módulos de núcleo: Clientes, Membresías, Pagos y caja, Acceso y asistencia, Comunicación (WhatsApp automático + wa.me), Reportes y dashboard, Usuarios/roles con auditoría, Plataforma (nube 24/7).
 - Módulos opcionales/activables: Inventario y ventas, Facturación electrónica (boleta SUNAT).
 - Respaldo automático diario incluido.
 - Soporte por WhatsApp en horario de oficina. Onboarding con configuración inicial y capacitación básica.
 
 **Fases futuras (el producto queda preparado para):**
+
 - Aviso automático de riesgo de abandono por WhatsApp API.
 - Integración de pasarela de pago para cobro en línea.
 - Envío de SMS y correo automático.
@@ -81,30 +86,32 @@
 
 ## 4. Módulos
 
-| Módulo | Objetivo | Tipo (núcleo / opcional) | Depende de | ¿Servicio externo? |
-|---|---|---|---|---|
-| Clientes | Registrar y mantener la ficha e historial del socio | Núcleo | — | No |
-| Membresías | Definir planes y gestionar la membresía | Núcleo | Clientes | No |
-| Pagos y caja | Registrar cobros presenciales, descuentos, correcciones y caja | Núcleo | Clientes, Membresías | No |
-| Facturación electrónica | Emitir boleta SUNAT en caja | Opcional / activable | Pagos y caja | **Sí (OSE/PSE)** |
-| Acceso y asistencia | Validar vigencia y registrar asistencia (incl. lector QR) | Núcleo | Clientes, Membresías | No (el lector QR es hardware opcional) |
-| Comunicación | Avisar al cliente por WhatsApp automático y wa.me | Núcleo | Clientes, Membresías, Acceso y asistencia | **Sí (WhatsApp API)** |
-| Reportes y dashboard | Indicadores, reportes avanzados y exportación | Núcleo | Clientes, Membresías, Pagos y caja, Acceso, Inventario | No |
-| Usuarios y roles | Acceso del staff y auditoría | Núcleo | — | No |
-| Inventario y ventas | Productos, stock y ventas en caja | Opcional / activable | Pagos y caja | No |
-| Plataforma (nube) | Sistema en línea 24/7, tareas programadas y respaldo automático | Núcleo (transversal) | — | **Sí (alojamiento + dominio)** |
+| Módulo                  | Objetivo                                                        | Tipo (núcleo / opcional) | Depende de                                             | ¿Servicio externo?                     |
+| ----------------------- | --------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ | -------------------------------------- |
+| Clientes                | Registrar y mantener la ficha e historial del socio             | Núcleo                   | —                                                      | No                                     |
+| Membresías              | Definir planes y gestionar la membresía                         | Núcleo                   | Clientes                                               | No                                     |
+| Pagos y caja            | Registrar cobros presenciales, descuentos, correcciones y caja  | Núcleo                   | Clientes, Membresías                                   | No                                     |
+| Facturación electrónica | Emitir boleta SUNAT en caja                                     | Opcional / activable     | Pagos y caja                                           | **Sí (OSE/PSE)**                       |
+| Acceso y asistencia     | Validar vigencia y registrar asistencia (incl. lector QR)       | Núcleo                   | Clientes, Membresías                                   | No (el lector QR es hardware opcional) |
+| Comunicación            | Avisar al cliente por WhatsApp automático y wa.me               | Núcleo                   | Clientes, Membresías, Acceso y asistencia              | **Sí (WhatsApp API)**                  |
+| Reportes y dashboard    | Indicadores, reportes avanzados y exportación                   | Núcleo                   | Clientes, Membresías, Pagos y caja, Acceso, Inventario | No                                     |
+| Usuarios y roles        | Acceso del staff y auditoría                                    | Núcleo                   | —                                                      | No                                     |
+| Inventario y ventas     | Productos, stock y ventas en caja                               | Opcional / activable     | Pagos y caja                                           | No                                     |
+| Plataforma (nube)       | Sistema en línea 24/7, tareas programadas y respaldo automático | Núcleo (transversal)     | —                                                      | **Sí (alojamiento + dominio)**         |
 
 ## 5. Funcionalidades por módulo
 
 Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay margen) · **Futura** (siguiente fase). Se marca **[Servicio externo]** cuando la funcionalidad requiere un servicio externo de pago.
 
 ### Clientes
+
 - Alta de cliente con nombres/apellidos, documento (DNI/CE/Pasaporte), teléfono/WhatsApp, correo y fecha de nacimiento. **Imprescindible**
 - Edición y consulta de la ficha del cliente. **Imprescindible**
 - Historial completo (membresías, pagos y asistencias). **Imprescindible**
 - Búsqueda rápida del cliente por nombre o documento. **Imprescindible**
 
 ### Membresías
+
 - Catálogo de planes por tiempo (mensual, trimestral, semestral, anual). **Imprescindible**
 - Pase diario (walk-in). **Imprescindible**
 - Planes y precios configurables por cada negocio. **Imprescindible**
@@ -115,6 +122,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - Control de vencimientos: marcar por vencer y vencido/moroso. **Imprescindible**
 
 ### Pagos y caja
+
 - Registro de pago **presencial** (efectivo, Yape/Plin). **Imprescindible**
 - Recibo/comprobante interno no tributario. **Imprescindible**
 - Apertura de caja con monto inicial. **Imprescindible**
@@ -127,6 +135,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - Integración con pasarela de pago para cobro en línea. **Futura**
 
 ### Acceso y asistencia
+
 - Registro de ingreso por búsqueda manual (nombre/documento). **Imprescindible**
 - Registro de ingreso por **lector QR** (hardware opcional del negocio). **Deseable**
 - Validación de vigencia de membresía al ingresar. **Imprescindible**
@@ -138,6 +147,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - Control de aforo (entrada/salida en tiempo real). **Futura**
 
 ### Comunicación
+
 - **WhatsApp automático**: recordatorio de vencimiento de membresía. **Imprescindible** · **[Servicio externo]**
 - **WhatsApp automático**: confirmación de pago/recibo al registrar el cobro en caja. **Imprescindible** · **[Servicio externo]**
 - **WhatsApp automático**: mensaje de bienvenida al registrar un cliente nuevo. **Imprescindible** · **[Servicio externo]**
@@ -148,6 +158,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - SMS y correo automático. **Futura**
 
 ### Reportes y dashboard
+
 - Dashboard con ingresos del día/mes, clientes activos, asistencias del día/ocupación por horas y ventas de productos del día. **Imprescindible**
 - Reporte de ingresos por período (día/semana/mes), separando membresías vs. productos. **Imprescindible**
 - Reportes avanzados: comparativos por período. **Imprescindible**
@@ -162,6 +173,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - Dashboard comparativo entre sedes. **Futura**
 
 ### Usuarios y roles
+
 - Usuario y contraseña por cada empleado. **Imprescindible**
 - Roles fijos predefinidos (dueño, administrador, recepcionista). **Imprescindible**
 - Registro de auditoría de acciones (quién creó/editó/eliminó/cobró y cuándo). **Imprescindible**
@@ -169,6 +181,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - Control de personal (asistencia, turnos, sueldos). **Futura**
 
 ### Inventario y ventas (opcional/activable)
+
 - Catálogo de productos con precio y stock. **Imprescindible** (del módulo)
 - Descuento automático de stock al vender. **Imprescindible** (del módulo)
 - Alerta de stock bajo. **Imprescindible** (del módulo)
@@ -176,6 +189,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - Compras/reposición y proveedores. **Futura**
 
 ### Plataforma (transversal)
+
 - **Alojamiento en la nube + dominio** (sistema en línea 24/7). **Imprescindible** · **[Servicio externo]**
 - **Entorno aislado por gimnasio-cliente.** **Imprescindible** · **[Servicio externo]**
 - **Tareas programadas** (disparan avisos y procesos automáticos). **Imprescindible** · **[Servicio externo, incluido en alojamiento]**
@@ -184,11 +198,11 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 ## 6. Roles y permisos
 
-| Rol | Qué puede ver | Qué puede hacer |
-|---|---|---|
-| Dueño/a | Todo, incluidos reportes financieros y configuración | Todo: configurar planes/precios, aplicar descuentos, corregir/anular pagos, gestionar usuarios, exportar respaldos, operar caja, activar/desactivar módulos opcionales (inventario, boleta electrónica) |
-| Administrador/a | Casi todo | Operación completa salvo configuración sensible (eliminar datos, cambiar precios); puede aplicar descuentos y corregir pagos |
-| Recepcionista | Operación diaria y algunos reportes básicos | Inscribir y editar clientes, cobrar membresías/productos, emitir boleta/recibo en caja, marcar ingresos, ver vencimientos y morosos; **no** aplica descuentos ni corrige pagos; **no** accede a configuración ni a reportes financieros completos |
+| Rol             | Qué puede ver                                        | Qué puede hacer                                                                                                                                                                                                                                   |
+| --------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dueño/a         | Todo, incluidos reportes financieros y configuración | Todo: configurar planes/precios, aplicar descuentos, corregir/anular pagos, gestionar usuarios, exportar respaldos, operar caja, activar/desactivar módulos opcionales (inventario, boleta electrónica)                                           |
+| Administrador/a | Casi todo                                            | Operación completa salvo configuración sensible (eliminar datos, cambiar precios); puede aplicar descuentos y corregir pagos                                                                                                                      |
+| Recepcionista   | Operación diaria y algunos reportes básicos          | Inscribir y editar clientes, cobrar membresías/productos, emitir boleta/recibo en caja, marcar ingresos, ver vencimientos y morosos; **no** aplica descuentos ni corrige pagos; **no** accede a configuración ni a reportes financieros completos |
 
 ## 7. Flujos principales
 
@@ -248,12 +262,14 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 ## 11. Métricas e indicadores
 
 **Dashboard (pantalla de inicio):**
+
 - Ingresos del día y del mes.
 - Clientes activos (membresías vigentes).
 - Asistencias del día y ocupación por horas.
 - Ventas de productos del día.
 
 **Reportes:**
+
 - Ingresos por período (día/semana/mes), separando membresías vs. productos.
 - Reportes avanzados: comparativos por período.
 - Clientes: altas, bajas y renovaciones.
@@ -268,6 +284,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 ## 12. Riesgos y supuestos validados
 
 **Supuestos validados:**
+
 - El cobro se mantiene **presencial**; no se requiere pasarela ni cobro en línea.
 - La **boleta electrónica** cubre la necesidad de comprobante formal (no se usa factura).
 - El canal automático único es **WhatsApp**; SMS y correo quedan fuera.
@@ -275,6 +292,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - El sistema **no registra datos de salud** del cliente.
 
 **Riesgos:**
+
 - **Dependencia del registro manual de pagos:** la exactitud de la caja depende de que el staff registre correctamente cada cobro y egreso. No hay forma automática de verificar (no hay cobro en línea).
 - **Reglas de WhatsApp API (Meta):** el envío automático requiere número dedicado, verificación de empresa, **plantillas aprobadas** y respeta la **ventana de 24 horas**. Una plantilla rechazada o una cuenta observada puede interrumpir los avisos automáticos.
 - **Disponibilidad del servicio de hosting:** si el alojamiento en la nube presenta una interrupción, ningún gimnasio-cliente puede operar hasta que se restablezca. El respaldo automático diario mitiga la pérdida de datos, pero no la interrupción del servicio.
@@ -312,11 +330,11 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 Costos **referenciales** para el mercado peruano (pyme, 2026); varían según proveedor y negociación. No se nombran proveedores.
 
-| Servicio externo | Qué habilita | Tipo de costo | Rango referencial (S/) | Quién lo asume |
-|---|---|---|---|---|
-| Alojamiento en la nube + dominio (por gym) | Sistema en línea 24/7, entorno aislado, tareas programadas y respaldo automático | Mensual por gym (+ dominio anual) | ~S/15–40 /gym /mes + ~S/40–70 /año (dominio) | El proveedor del CRM (incluido en la mensualidad) |
-| WhatsApp Business API | Envío automático de recordatorios, confirmaciones y bienvenidas | Por conversación (+ posible mensualidad de plataforma) | ~S/10–40 /gym /mes (solo mensajes del sistema) | El proveedor del CRM (incluido en la mensualidad) |
-| Facturación electrónica (OSE/PSE) | Emisión de boleta electrónica SUNAT | Tarifa plana mensual por gym que la active | ~S/20–70 /gym /mes | El proveedor del CRM (incluido en la mensualidad) |
+| Servicio externo                           | Qué habilita                                                                     | Tipo de costo                                          | Rango referencial (S/)                         | Quién lo asume                                    |
+| ------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------- |
+| Alojamiento en la nube + dominio (por gym) | Sistema en línea 24/7, entorno aislado, tareas programadas y respaldo automático | Mensual por gym (+ dominio anual)                      | ~S/15–40 /gym /mes + ~S/40–70 /año (dominio)   | El proveedor del CRM (incluido en la mensualidad) |
+| WhatsApp Business API                      | Envío automático de recordatorios, confirmaciones y bienvenidas                  | Por conversación (+ posible mensualidad de plataforma) | ~S/10–40 /gym /mes (solo mensajes del sistema) | El proveedor del CRM (incluido en la mensualidad) |
+| Facturación electrónica (OSE/PSE)          | Emisión de boleta electrónica SUNAT                                              | Tarifa plana mensual por gym que la active             | ~S/20–70 /gym /mes                             | El proveedor del CRM (incluido en la mensualidad) |
 
 > **Nota:** el **hardware de acceso (lector QR)** no es un servicio externo recurrente, sino una **compra única** que realiza el gimnasio si lo desea (referencial ~S/100–300).
 >
@@ -326,24 +344,24 @@ Costos **referenciales** para el mercado peruano (pyme, 2026); varían según pr
 
 Un solo plan. Todo incluido.
 
-| Capacidad | Incluido |
-|---|---|
-| CRM completo (clientes, membresías, caja, acceso, reportes avanzados) | Sí |
-| Alojamiento en la nube 24/7 con entorno aislado | Sí |
-| Respaldo automático diario | Sí |
-| Cobro presencial (Yape/Plin/efectivo) con registro | Sí |
-| Recibo interno no tributario | Sí |
-| WhatsApp automático: recordatorio de vencimiento | Sí |
-| WhatsApp automático: confirmación de pago | Sí |
-| WhatsApp automático: bienvenida a nuevo cliente | Sí |
-| Comunicación por `wa.me` (manual) | Sí |
-| Boleta electrónica SUNAT (activable por negocio) | Sí |
-| Inventario y ventas (activable por negocio) | Sí |
-| Lector QR para acceso (hardware opcional del negocio) | Sí |
-| Tareas programadas | Sí |
-| Exportación de datos (Excel/CSV, PDF) | Sí |
-| Configuración inicial + capacitación básica | Sí |
-| Soporte por WhatsApp en horario de oficina | Sí |
+| Capacidad                                                             | Incluido |
+| --------------------------------------------------------------------- | -------- |
+| CRM completo (clientes, membresías, caja, acceso, reportes avanzados) | Sí       |
+| Alojamiento en la nube 24/7 con entorno aislado                       | Sí       |
+| Respaldo automático diario                                            | Sí       |
+| Cobro presencial (Yape/Plin/efectivo) con registro                    | Sí       |
+| Recibo interno no tributario                                          | Sí       |
+| WhatsApp automático: recordatorio de vencimiento                      | Sí       |
+| WhatsApp automático: confirmación de pago                             | Sí       |
+| WhatsApp automático: bienvenida a nuevo cliente                       | Sí       |
+| Comunicación por `wa.me` (manual)                                     | Sí       |
+| Boleta electrónica SUNAT (activable por negocio)                      | Sí       |
+| Inventario y ventas (activable por negocio)                           | Sí       |
+| Lector QR para acceso (hardware opcional del negocio)                 | Sí       |
+| Tareas programadas                                                    | Sí       |
+| Exportación de datos (Excel/CSV, PDF)                                 | Sí       |
+| Configuración inicial + capacitación básica                           | Sí       |
+| Soporte por WhatsApp en horario de oficina                            | Sí       |
 
 ## 16. Estrategia comercial y pricing
 
@@ -358,8 +376,9 @@ Un solo plan. Todo incluido.
 **Disponibilidad:** el sistema opera 24/7 con **mejor esfuerzo**. No se ofrece SLA formal de disponibilidad en esta versión.
 
 **Cómo comunicar el valor:**
-- **Headline (beneficio medible):** *"Reduce tu morosidad y retén a tus clientes sin trabajo manual."*
-- **Soporte (simplicidad):** *"Todo incluido en un solo pago: sistema en la nube, avisos automáticos por WhatsApp, boleta electrónica y soporte. S/149 al mes."*
+
+- **Headline (beneficio medible):** _"Reduce tu morosidad y retén a tus clientes sin trabajo manual."_
+- **Soporte (simplicidad):** _"Todo incluido en un solo pago: sistema en la nube, avisos automáticos por WhatsApp, boleta electrónica y soporte. S/149 al mes."_
 - Hablar de **resultados**, no de servicios: el gimnasio cobra a tiempo y no pierde clientes, sin que nadie tenga que enviar mensajes a mano.
 - Evitar listar costos externos sueltos: el cliente ve **un solo precio**.
 
@@ -367,9 +386,9 @@ Un solo plan. Todo incluido.
 
 ## Pendientes para fases futuras
 
-| Pendiente | Notas |
-|---|---|
-| Términos de servicio | Definir responsabilidad sobre datos, aislamiento, eliminación al dar de baja. Requiere asesoría legal. |
-| SLA formal | Definir porcentaje de disponibilidad garantizado cuando el negocio crezca y haya equipo de operaciones. |
-| Aviso de abandono automático | Automatizar por WhatsApp API el aviso a clientes en riesgo de abandono (hoy es por wa.me manual). |
-| Gestión de protección de datos | Evaluar cumplimiento más formal de Ley 29733 si se reincorporan datos sensibles en el futuro. |
+| Pendiente                      | Notas                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Términos de servicio           | Definir responsabilidad sobre datos, aislamiento, eliminación al dar de baja. Requiere asesoría legal.  |
+| SLA formal                     | Definir porcentaje de disponibilidad garantizado cuando el negocio crezca y haya equipo de operaciones. |
+| Aviso de abandono automático   | Automatizar por WhatsApp API el aviso a clientes en riesgo de abandono (hoy es por wa.me manual).       |
+| Gestión de protección de datos | Evaluar cumplimiento más formal de Ley 29733 si se reincorporan datos sensibles en el futuro.           |

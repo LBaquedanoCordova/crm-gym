@@ -52,17 +52,17 @@ Objetivos de producto:
 
 ## Stack
 
-| Capa | Tecnología |
-|---|---|
-| Monorepo | pnpm workspaces · Node ≥ 22 |
-| Backend | NestJS 12 (ESM) · tRPC 11 · TypeScript 6 |
-| Base de datos | PostgreSQL 17 · Prisma 6 (generador `prisma-client` + driver adapter `@prisma/adapter-pg`) |
-| Multi-tenancy | PostgreSQL Row-Level Security (RLS) |
-| Auth | `@nestjs/jwt` + `bcrypt` (sin Passport) · cookies httpOnly (access + refresh con rotación) |
-| Frontend | React 19 · Vite 8 · TanStack Router · @trpc/react-query · React Hook Form + Zod · shadcn/ui + Radix · Tailwind 4 |
-| Contratos compartidos | `@crm-gym/shared` (schemas Zod + constantes de roles) |
-| Testing | Vitest (unit + integración RLS/auth contra Postgres real) |
-| CI/CD | GitHub Actions · Docker |
+| Capa                  | Tecnología                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Monorepo              | pnpm workspaces · Node ≥ 22                                                                                      |
+| Backend               | NestJS 12 (ESM) · tRPC 11 · TypeScript 6                                                                         |
+| Base de datos         | PostgreSQL 17 · Prisma 6 (generador `prisma-client` + driver adapter `@prisma/adapter-pg`)                       |
+| Multi-tenancy         | PostgreSQL Row-Level Security (RLS)                                                                              |
+| Auth                  | `@nestjs/jwt` + `bcrypt` (sin Passport) · cookies httpOnly (access + refresh con rotación)                       |
+| Frontend              | React 19 · Vite 8 · TanStack Router · @trpc/react-query · React Hook Form + Zod · shadcn/ui + Radix · Tailwind 4 |
+| Contratos compartidos | `@crm-gym/shared` (schemas Zod + constantes de roles)                                                            |
+| Testing               | Vitest (unit + integración RLS/auth contra Postgres real)                                                        |
+| CI/CD                 | GitHub Actions · Docker                                                                                          |
 
 La **API que consume la SPA es 100% tRPC** (login/refresh/logout incluidos). Las únicas superficies no-tRPC son la sonda de salud (`/health/*`) y, en fases futuras, webhooks de terceros.
 
@@ -132,12 +132,12 @@ docker compose exec api pnpm db:seed
 
 Servicios:
 
-| Servicio | URL | Nota |
-|---|---|---|
-| Web (SPA) | http://localhost:5173 | Vite dev server con HMR |
-| API (tRPC) | http://localhost:3000/trpc | Consumida por la SPA |
-| Health | http://localhost:3000/health/ready | Readiness (sin auth) |
-| Postgres | localhost:5432 | Usuario owner / app_user |
+| Servicio   | URL                                | Nota                     |
+| ---------- | ---------------------------------- | ------------------------ |
+| Web (SPA)  | http://localhost:5173              | Vite dev server con HMR  |
+| API (tRPC) | http://localhost:3000/trpc         | Consumida por la SPA     |
+| Health     | http://localhost:3000/health/ready | Readiness (sin auth)     |
+| Postgres   | localhost:5432                     | Usuario owner / app_user |
 
 Detener y limpiar:
 
@@ -175,10 +175,10 @@ pnpm dev
 1. Con el stack arriba (Docker o local), abre **http://localhost:5173**.
 2. Inicia sesión con un usuario del seed (tenant de prueba, slug `demo-gym`):
 
-   | Rol | Email | Contraseña |
-   |---|---|---|
-   | Owner | `owner@demo.com` | `Password123!` |
-   | Admin | `admin@demo.com` | `Password123!` |
+   | Rol       | Email                | Contraseña     |
+   | --------- | -------------------- | -------------- |
+   | Owner     | `owner@demo.com`     | `Password123!` |
+   | Admin     | `admin@demo.com`     | `Password123!` |
    | Recepción | `recepcion@demo.com` | `Password123!` |
 
    > Los valores exactos del seed están en [`apps/api/prisma/seed.ts`](apps/api/prisma/seed.ts). Úsalos solo en desarrollo.
@@ -191,17 +191,17 @@ pnpm dev
 
 Desde la raíz del repo:
 
-| Script | Qué hace |
-|---|---|
-| `pnpm dev` | Compila `shared` y arranca API + Web en paralelo |
-| `pnpm build` | Compila los tres paquetes (`shared` → `api` → `web`) |
-| `pnpm lint` | ESLint en todo el monorepo (incluye reglas de hooks y a11y) |
-| `pnpm typecheck` | `tsc --noEmit` en API y Web |
-| `pnpm test` | Tests unitarios (Vitest) en API y Web |
-| `pnpm db:generate` | Genera el Prisma Client |
-| `pnpm db:migrate` | Aplica migraciones (rol owner) |
-| `pnpm db:seed` | Puebla datos de prueba |
-| `pnpm db:studio` | Abre Prisma Studio |
+| Script             | Qué hace                                                    |
+| ------------------ | ----------------------------------------------------------- |
+| `pnpm dev`         | Compila `shared` y arranca API + Web en paralelo            |
+| `pnpm build`       | Compila los tres paquetes (`shared` → `api` → `web`)        |
+| `pnpm lint`        | ESLint en todo el monorepo (incluye reglas de hooks y a11y) |
+| `pnpm typecheck`   | `tsc --noEmit` en API y Web                                 |
+| `pnpm test`        | Tests unitarios (Vitest) en API y Web                       |
+| `pnpm db:generate` | Genera el Prisma Client                                     |
+| `pnpm db:migrate`  | Aplica migraciones (rol owner)                              |
+| `pnpm db:seed`     | Puebla datos de prueba                                      |
+| `pnpm db:studio`   | Abre Prisma Studio                                          |
 
 Tests de integración (requieren Postgres):
 
@@ -215,17 +215,17 @@ pnpm --filter @crm-gym/api test:int
 
 Se definen en `.env` (copia de `env.example`). Resumen:
 
-| Variable | Propósito |
-|---|---|
-| `DATABASE_URL` | Conexión de runtime (rol `app_user`, sujeto a RLS) |
-| `DATABASE_MIGRATION_URL` | Conexión de migración/seed (rol owner, BYPASSRLS) |
-| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Secretos JWT (≥ 32 chars, distintos entre sí) |
-| `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL` | Vida del access (~15m) y refresh (7d) |
-| `WEB_ORIGIN` | Origen del SPA (CORS con credenciales) |
-| `COOKIE_DOMAIN` / `COOKIE_SECURE` | Dominio y flag Secure de las cookies |
-| `TRUST_PROXY` | Saltos de proxy de confianza para derivar la IP real (0 local, 1 tras proxy) |
-| `POSTGRES_*` | Credenciales de Postgres para docker-compose |
-| `VITE_API_URL` | Endpoint tRPC para el navegador |
+| Variable                                   | Propósito                                                                    |
+| ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `DATABASE_URL`                             | Conexión de runtime (rol `app_user`, sujeto a RLS)                           |
+| `DATABASE_MIGRATION_URL`                   | Conexión de migración/seed (rol owner, BYPASSRLS)                            |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Secretos JWT (≥ 32 chars, distintos entre sí)                                |
+| `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL`       | Vida del access (~15m) y refresh (7d)                                        |
+| `WEB_ORIGIN`                               | Origen del SPA (CORS con credenciales)                                       |
+| `COOKIE_DOMAIN` / `COOKIE_SECURE`          | Dominio y flag Secure de las cookies                                         |
+| `TRUST_PROXY`                              | Saltos de proxy de confianza para derivar la IP real (0 local, 1 tras proxy) |
+| `POSTGRES_*`                               | Credenciales de Postgres para docker-compose                                 |
+| `VITE_API_URL`                             | Endpoint tRPC para el navegador                                              |
 
 > `.env` nunca se versiona; `env.example` sí (es la plantilla).
 
@@ -274,17 +274,17 @@ Una sola base de datos; cada tabla con scope de tenant tiene RLS `ENABLE`+`FORCE
 
 ## Seguridad
 
-| Capa | Mecanismo |
-|---|---|
-| AuthN/AuthZ | Procedimientos base tRPC (`publicProcedure`, `protectedProcedure`, `actionProcedure(action)`) |
-| RBAC | Matriz central `common/authz/permissions.ts`, **default-deny** |
-| Aislamiento de datos | PostgreSQL RLS por tenant (backstop a nivel de datos) |
-| Rate limiting | Límite por IP en `login`/`refresh` + límite baseline en todo `/trpc` (store en memoria; distribuido → Fase 5) |
-| Contraseñas | `bcrypt` |
-| CORS | Estricto, solo `WEB_ORIGIN`, con credenciales |
-| CSRF | `SameSite=Lax` + CORS estricto (suficiente en Fase 0; token CSRF explícito → Fase 6) |
-| Validación | Zod en cada procedimiento tRPC |
-| Auditoría | `AuditService` transaccional (el cambio y su registro commitean juntos) |
+| Capa                 | Mecanismo                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| AuthN/AuthZ          | Procedimientos base tRPC (`publicProcedure`, `protectedProcedure`, `actionProcedure(action)`)                 |
+| RBAC                 | Matriz central `common/authz/permissions.ts`, **default-deny**                                                |
+| Aislamiento de datos | PostgreSQL RLS por tenant (backstop a nivel de datos)                                                         |
+| Rate limiting        | Límite por IP en `login`/`refresh` + límite baseline en todo `/trpc` (store en memoria; distribuido → Fase 5) |
+| Contraseñas          | `bcrypt`                                                                                                      |
+| CORS                 | Estricto, solo `WEB_ORIGIN`, con credenciales                                                                 |
+| CSRF                 | `SameSite=Lax` + CORS estricto (suficiente en Fase 0; token CSRF explícito → Fase 6)                          |
+| Validación           | Zod en cada procedimiento tRPC                                                                                |
+| Auditoría            | `AuditService` transaccional (el cambio y su registro commitean juntos)                                       |
 
 El frontend replica los chequeos con guards `beforeLoad` (UX); **el servidor siempre revalida**.
 
@@ -327,15 +327,15 @@ Deploy a Railway → Fase 5.
 
 ## Roadmap de fases
 
-| Fase | Nombre | Estado |
-|---|---|---|
-| 0 | Fundación técnica (auth, multi-tenancy, CI/CD, entorno) | ✅ Completa |
-| 1 | Clients + Memberships + Users | ⏳ Siguiente |
-| 2 | Payments/Cash + Access/Attendance | — |
-| 3 | Communication (WhatsApp) + Reports/Dashboard | — |
-| 4 | Módulos opcionales (Inventory, Billing, onboarding) | — |
-| 5 | Deploy + Production (Railway, backups, hardening) | — |
-| 6 | Refinamiento global + QA (E2E, performance, OWASP) | — |
+| Fase | Nombre                                                  | Estado       |
+| ---- | ------------------------------------------------------- | ------------ |
+| 0    | Fundación técnica (auth, multi-tenancy, CI/CD, entorno) | ✅ Completa  |
+| 1    | Clients + Memberships + Users                           | ⏳ Siguiente |
+| 2    | Payments/Cash + Access/Attendance                       | —            |
+| 3    | Communication (WhatsApp) + Reports/Dashboard            | —            |
+| 4    | Módulos opcionales (Inventory, Billing, onboarding)     | —            |
+| 5    | Deploy + Production (Railway, backups, hardening)       | —            |
+| 6    | Refinamiento global + QA (E2E, performance, OWASP)      | —            |
 
 Detalle en [`docs/plan-desarrollo.md`](docs/plan-desarrollo.md).
 

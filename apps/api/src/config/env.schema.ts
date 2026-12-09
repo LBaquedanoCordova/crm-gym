@@ -1,8 +1,6 @@
 import { z } from 'zod';
 
-const booleanFromString = z
-  .enum(['true', 'false'])
-  .transform((value) => value === 'true');
+const booleanFromString = z.enum(['true', 'false']).transform((value) => value === 'true');
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),

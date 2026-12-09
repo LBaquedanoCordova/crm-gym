@@ -48,7 +48,9 @@ export function createTrpcMiddleware(params: {
       try {
         rateLimiter.hit(`trpc:${req.ip ?? 'unknown'}`, GLOBAL_TRPC_RATE_LIMIT);
       } catch {
-        res.status(429).json({ error: { message: 'Demasiadas solicitudes. Reintenta en unos momentos.' } });
+        res
+          .status(429)
+          .json({ error: { message: 'Demasiadas solicitudes. Reintenta en unos momentos.' } });
         return;
       }
 
@@ -63,9 +65,7 @@ export function createTrpcMiddleware(params: {
         }
       }
       (req as RequestWithAuth).auth = user;
-      runWithContext({ tenantId: user?.tenantId, userId: user?.id }, () =>
-        handler(req, res, next),
-      );
+      runWithContext({ tenantId: user?.tenantId, userId: user?.id }, () => handler(req, res, next));
     })();
   };
 }

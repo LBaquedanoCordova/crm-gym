@@ -26,7 +26,10 @@ export function AppShell() {
           <Link to="/" className="font-semibold">
             CRM Gimnasios
           </Link>
-          <Link to="/" className="text-sm text-[var(--color-muted-foreground)] [&.active]:text-[var(--color-foreground)]">
+          <Link
+            to="/"
+            className="text-sm text-[var(--color-muted-foreground)] [&.active]:text-[var(--color-foreground)]"
+          >
             Inicio
           </Link>
           {/* El enlace se oculta por rol; el acceso directo por URL lo bloquea el guard. */}

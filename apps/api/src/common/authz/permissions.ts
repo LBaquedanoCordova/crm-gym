@@ -8,12 +8,7 @@ import { UserRole } from '../../prisma/client.js';
  *
  * Las acciones crecen por fase. Fase 0 cubre la gestión de usuarios internos.
  */
-export const ACTIONS = [
-  'user:read',
-  'user:create',
-  'user:update',
-  'user:delete',
-] as const;
+export const ACTIONS = ['user:read', 'user:create', 'user:update', 'user:delete'] as const;
 
 export type Action = (typeof ACTIONS)[number];
 

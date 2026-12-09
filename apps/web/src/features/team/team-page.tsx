@@ -12,7 +12,11 @@ export function TeamPage() {
       </CardHeader>
       <CardContent>
         {isLoading && (
-          <p role="status" aria-live="polite" className="text-sm text-[var(--color-muted-foreground)]">
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-sm text-[var(--color-muted-foreground)]"
+          >
             Cargando…
           </p>
         )}
@@ -22,7 +26,9 @@ export function TeamPage() {
           </p>
         )}
         {data && data.length === 0 && (
-          <p className="text-sm text-[var(--color-muted-foreground)]">No hay usuarios registrados.</p>
+          <p className="text-sm text-[var(--color-muted-foreground)]">
+            No hay usuarios registrados.
+          </p>
         )}
         {data && data.length > 0 && (
           <table className="w-full text-left text-sm">

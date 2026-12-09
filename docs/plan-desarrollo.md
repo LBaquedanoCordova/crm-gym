@@ -16,31 +16,32 @@
 
 ## 2. Decisiones de diseño del plan
 
-| # | Decisión | Elegido | Alternativas descartadas |
-|---|---|---|---|
-| 1 | Estrategia de desarrollo | Híbrido: fundación + slices verticales | Capas horizontales; slices verticales puros |
-| 2 | CI/CD e infraestructura | CI/CD desde la fundación; deploy al final | Todo al final; CI/CD + staging desde el inicio |
-| 3 | Agrupación de módulos | Por flujo operativo del gimnasio | Por dominio de negocio; granular (un módulo por fase) |
-| 4 | Refinamiento | Dual: por fase + sprint final global | Solo por fase; solo al final |
-| 5 | Testing | TDD selectivo + progresivo | TDD estricto; test-after + E2E-focused |
-| 6 | Scope adicional | Observabilidad fuera del plan inicial | Incluir observabilidad desde el inicio |
-| 7 | Gestión de tenants | Multi-tenancy (RLS) + script de onboarding | Panel super-admin UI; clon de repo por cliente |
+| #   | Decisión                 | Elegido                                    | Alternativas descartadas                              |
+| --- | ------------------------ | ------------------------------------------ | ----------------------------------------------------- |
+| 1   | Estrategia de desarrollo | Híbrido: fundación + slices verticales     | Capas horizontales; slices verticales puros           |
+| 2   | CI/CD e infraestructura  | CI/CD desde la fundación; deploy al final  | Todo al final; CI/CD + staging desde el inicio        |
+| 3   | Agrupación de módulos    | Por flujo operativo del gimnasio           | Por dominio de negocio; granular (un módulo por fase) |
+| 4   | Refinamiento             | Dual: por fase + sprint final global       | Solo por fase; solo al final                          |
+| 5   | Testing                  | TDD selectivo + progresivo                 | TDD estricto; test-after + E2E-focused                |
+| 6   | Scope adicional          | Observabilidad fuera del plan inicial      | Incluir observabilidad desde el inicio                |
+| 7   | Gestión de tenants       | Multi-tenancy (RLS) + script de onboarding | Panel super-admin UI; clon de repo por cliente        |
 
 ## 3. Visión general de fases
 
-| Fase | Nombre | Módulos | Qué agrega al producto |
-|---|---|---|---|
-| 0 | Fundación técnica | Platform (base), Users (auth) | Login, multi-tenancy, CI/CD, entorno de desarrollo |
-| 1 | Core data | Clients, Memberships, Users | Registrar socios, gestionar planes y usuarios |
-| 2 | Operación diaria | Payments, Access | Cobrar membresías, controlar ingreso al local |
-| 3 | Automatización y visibilidad | Communication, Reports | WhatsApp automático, dashboard y reportes |
-| 4 | Módulos opcionales | Inventory, Billing, Platform (onboarding) | Inventario, boleta SUNAT, activación de módulos |
-| 5 | Producción | Platform (infra) | Sistema en la nube, backups, servicios externos |
-| 6 | Refinamiento global | — | E2E cross-module, performance, seguridad, polish |
+| Fase | Nombre                       | Módulos                                   | Qué agrega al producto                             |
+| ---- | ---------------------------- | ----------------------------------------- | -------------------------------------------------- |
+| 0    | Fundación técnica            | Platform (base), Users (auth)             | Login, multi-tenancy, CI/CD, entorno de desarrollo |
+| 1    | Core data                    | Clients, Memberships, Users               | Registrar socios, gestionar planes y usuarios      |
+| 2    | Operación diaria             | Payments, Access                          | Cobrar membresías, controlar ingreso al local      |
+| 3    | Automatización y visibilidad | Communication, Reports                    | WhatsApp automático, dashboard y reportes          |
+| 4    | Módulos opcionales           | Inventory, Billing, Platform (onboarding) | Inventario, boleta SUNAT, activación de módulos    |
+| 5    | Producción                   | Platform (infra)                          | Sistema en la nube, backups, servicios externos    |
+| 6    | Refinamiento global          | —                                         | E2E cross-module, performance, seguridad, polish   |
 
 **Dependencias:** cada fase requiere que la anterior esté completa. No hay paralelismo entre fases.
 
 **Proceso por fase:**
+
 1. Al iniciar: crear un plan de implementación detallado con tareas, tests exactos y pasos de verificación.
 2. Desarrollo: implementar las tareas del plan siguiendo la estrategia de testing (TDD selectivo).
 3. Al cerrar: mini-refinamiento (bugs, edge cases, revisión de tests) antes de avanzar a la siguiente fase.
@@ -53,20 +54,21 @@
 
 **Alcance:**
 
-| Componente | Detalle |
-|---|---|
-| Monorepo | pnpm workspaces: NestJS (ESM) + React/Vite + Prisma, en un solo repositorio |
-| Docker | docker-compose con PostgreSQL + api + web para desarrollo local |
-| CI/CD | GitHub Actions: lint, typecheck, tests (unit + integración RLS), build + build de imágenes Docker en cada push |
-| Base de datos | Prisma schema: Tenant, User (rol como enum), RefreshToken, AuditLog. RLS (`ENABLE`+`FORCE`) por `tenant_id`; rol `app_user` no-owner (runtime) vs owner (migración/seed) |
-| Auth | `@nestjs/jwt` + `bcrypt` (sin Passport). JWT (`userId`, `tenantId`, `role`) en cookies httpOnly: access corto + refresh con rotación/revocación. Login/refresh/logout como mutaciones tRPC. Contexto tRPC fija el tenant (RLS) por request |
-| AuthZ | Matriz RBAC central (rol→acciones, default-deny) vía procedimientos base tRPC → 401/403. Guards `beforeLoad` en el front (sin acceso por URL sin rol). Rate limiting por IP en mutaciones públicas de tRPC (`login`/`refresh`) |
-| Health | `@nestjs/terminus`: `/health/live` y `/health/ready` (REST, sin auth; concern de orquestación) |
-| Frontend | React + Vite, TanStack Router (rutas protegidas por rol), shadcn/ui + Radix. Pantalla de login |
-| Seed | Script: tenant de prueba, un usuario por rol (owner, admin, receptionist), datos base |
-| Testing | Vitest (api y web) + utilidades de test para multi-tenancy |
+| Componente    | Detalle                                                                                                                                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Monorepo      | pnpm workspaces: NestJS (ESM) + React/Vite + Prisma, en un solo repositorio                                                                                                                                                                |
+| Docker        | docker-compose con PostgreSQL + api + web para desarrollo local                                                                                                                                                                            |
+| CI/CD         | GitHub Actions: lint, typecheck, tests (unit + integración RLS), build + build de imágenes Docker en cada push                                                                                                                             |
+| Base de datos | Prisma schema: Tenant, User (rol como enum), RefreshToken, AuditLog. RLS (`ENABLE`+`FORCE`) por `tenant_id`; rol `app_user` no-owner (runtime) vs owner (migración/seed)                                                                   |
+| Auth          | `@nestjs/jwt` + `bcrypt` (sin Passport). JWT (`userId`, `tenantId`, `role`) en cookies httpOnly: access corto + refresh con rotación/revocación. Login/refresh/logout como mutaciones tRPC. Contexto tRPC fija el tenant (RLS) por request |
+| AuthZ         | Matriz RBAC central (rol→acciones, default-deny) vía procedimientos base tRPC → 401/403. Guards `beforeLoad` en el front (sin acceso por URL sin rol). Rate limiting por IP en mutaciones públicas de tRPC (`login`/`refresh`)             |
+| Health        | `@nestjs/terminus`: `/health/live` y `/health/ready` (REST, sin auth; concern de orquestación)                                                                                                                                             |
+| Frontend      | React + Vite, TanStack Router (rutas protegidas por rol), shadcn/ui + Radix. Pantalla de login                                                                                                                                             |
+| Seed          | Script: tenant de prueba, un usuario por rol (owner, admin, receptionist), datos base                                                                                                                                                      |
+| Testing       | Vitest (api y web) + utilidades de test para multi-tenancy                                                                                                                                                                                 |
 
 **Entregables:**
+
 - Login funcional con multi-tenancy (cookies httpOnly + refresh con rotación).
 - Base de auditoría: tabla `AuditLog` + `AuditService` (la consulta/pantalla llega en Fase 1).
 - Sonda de salud (`@nestjs/terminus`) para healthchecks de contenedor/orquestador.
@@ -75,10 +77,12 @@
 - Seed script que crea datos de prueba.
 
 **Testing:**
+
 - Unit (Vitest): utilidades base, password/token service, y autorización (401 sin sesión, 403 sin rol).
 - Integration (Vitest): test de RLS (acceso cruzado entre tenants bloqueado) contra Postgres real.
 
 **Criterio de "hecho":**
+
 - Un usuario puede hacer login y el JWT incluye `tenantId` + `role`.
 - RLS impide acceso cruzado entre tenants (test de integración pasa).
 - Pipeline CI ejecuta lint + tests en cada push y pasa.
@@ -106,12 +110,14 @@
 **Alcance:**
 
 **Clients:**
+
 - CRUD de clientes (nombres, apellidos, documento DNI/CE/Pasaporte, teléfono/WhatsApp, correo, fecha de nacimiento).
 - Búsqueda rápida por nombre o documento.
 - Historial completo (membresías, pagos, asistencias).
 - Generación de código QR por cliente.
 
 **Memberships:**
+
 - Catálogo de planes por tiempo (mensual, trimestral, semestral, anual).
 - Pase diario (walk-in).
 - Planes y precios configurables por cada negocio (tenant).
@@ -123,6 +129,7 @@
 - Descuentos/promociones (referidos, corporativos, estudiantes) — solo owner/admin.
 
 **Users:**
+
 - CRUD de usuarios internos (empleados del gym).
 - Roles fijos: owner, admin, receptionist.
 - Permisos por rol según la tabla de roles del documento de producto.
@@ -131,6 +138,7 @@
 **Frontend:** pantallas completas para los tres módulos.
 
 **Entregables:**
+
 - Pantalla de gestión de clientes con búsqueda.
 - Pantalla de planes y membresías.
 - Gestión de usuarios con roles.
@@ -138,11 +146,13 @@
 - Audit log funcional.
 
 **Testing:**
+
 - **TDD:** lógica de vencimientos, congelamiento (extiende fecha), período de gracia (1 día), permisos por rol.
 - **Test-after:** CRUD de clientes/usuarios, búsqueda, UI.
 - **Capas:** unit + integration.
 
 **Criterio de "hecho":**
+
 - Registrar un cliente, asignarle un plan, y ver membresía activa con fecha de vencimiento.
 - El congelamiento extiende la fecha de vencimiento por los días congelados.
 - El período de gracia marca "por vencer" (día de gracia) y "vencido/moroso" (pasado el día).
@@ -156,6 +166,7 @@
 **Alcance:**
 
 **Payments:**
+
 - Registro de pago presencial (efectivo, Yape/Plin).
 - Apertura de caja con monto inicial.
 - Registro de egresos de caja.
@@ -166,6 +177,7 @@
 - Aplicación de descuentos (solo owner/admin).
 
 **Access:**
+
 - Registro de ingreso por búsqueda manual (nombre/documento).
 - Registro de ingreso por lector QR (**deseable**; hardware opcional del negocio).
 - Validación de vigencia de membresía al ingresar.
@@ -178,17 +190,20 @@
 **Frontend:** pantallas completas para caja y acceso/ingreso.
 
 **Entregables:**
+
 - Pantalla de caja (apertura, cobros, egresos, cierre).
 - Flujo de cobro → activación de membresía → recibo interno.
 - Pantalla de ingreso/check-in con validación de vigencia.
 - Lista de morosos, por vencer y riesgo de abandono.
 
 **Testing:**
+
 - **TDD:** lógica de caja (apertura/cierre/arqueo cuadra), validación de vigencia (vigente/gracia/vencido), cálculo de riesgo de abandono.
 - **Test-after:** registro de pagos, ingreso, UI.
 - **Capas:** unit + integration.
 
 **Criterio de "hecho":**
+
 - Abrir caja, cobrar una membresía, registrar un egreso, y cerrar con arqueo correcto.
 - El pago completo activa la membresía y genera recibo interno.
 - El ingreso valida la vigencia y registra la asistencia (fecha/hora).
@@ -202,6 +217,7 @@
 **Alcance:**
 
 **Communication:**
+
 - **WhatsApp automático** (Meta Cloud API):
   - Mensaje de bienvenida al registrar un cliente nuevo.
   - Confirmación de pago al registrar el cobro en caja.
@@ -211,18 +227,21 @@
 - Seguimiento operativo del envío automático (cuántos mensajes se enviaron).
 
 **Reports:**
+
 - **Dashboard (pantalla de inicio):** ingresos del día y del mes, clientes activos, asistencias del día y ocupación por horas, ventas de productos del día (visible solo si el módulo Inventory está activo).
 - **Reportes:** ingresos por período (día/semana/mes) separando membresías vs. productos, reportes avanzados comparativos por período, clientes (altas, bajas, renovaciones), morosidad/por vencer, asistencia (horas pico, frecuencia), retención/abandono, caja (cierre diario, quién cobró). El reporte de inventario se agrega en la fase 4 cuando el módulo esté implementado.
 - Filtro por rango de fechas en todos los reportes.
 - Exportación a Excel/CSV (ExcelJS) y PDF (PDFKit).
 
 **pg-boss:**
+
 - Job diario 6:00 AM (Lima): marca membresías vencidas y en período de gracia.
 - Job diario 8:00 AM (Lima): envía recordatorios de vencimiento por WhatsApp.
 
 **Frontend:** dashboard, pantallas de reportes, pantalla de comunicación.
 
 **Entregables:**
+
 - WhatsApp automático funcionando (3 tipos de mensaje).
 - Dashboard con KPIs en tiempo real.
 - Reportes exportables (Excel + PDF) con filtros.
@@ -230,11 +249,13 @@
 - Pantalla de seguimiento de envíos.
 
 **Testing:**
+
 - **TDD:** lógica de jobs programados (detección de vencimientos), generación de reportes (cálculos correctos).
 - **Test-after:** integración con WhatsApp (mock de Meta Cloud API), UI de dashboard/reportes.
 - **Capas:** unit + integration + primeros E2E (flujo completo: registro → cobro → WhatsApp).
 
 **Criterio de "hecho":**
+
 - El registro de un cliente nuevo dispara bienvenida por WhatsApp.
 - El cobro en caja dispara confirmación de pago por WhatsApp.
 - El job diario detecta vencimientos y envía recordatorios.
@@ -249,6 +270,7 @@
 **Alcance:**
 
 **Inventory (activable por negocio):**
+
 - Catálogo de productos con precio y stock.
 - Descuento automático de stock al vender.
 - Alerta de stock bajo.
@@ -256,21 +278,25 @@
 - Reporte de inventario (stock y productos más vendidos).
 
 **Billing (activable por negocio):**
+
 - Boleta electrónica SUNAT vía OSE API REST.
 - Emisión en caja al momento del pago presencial (si el negocio la tiene activa).
 - Interface abstracta `InvoiceProvider` (intercambiable por proveedor OSE).
 
 **Activación de módulos:**
+
 - Activación/desactivación de módulos opcionales (Inventory, Billing) por tenant.
 - Módulo desactivado no aparece en la UI del gym.
 
 **Script de onboarding:**
+
 - Script/migración para crear un tenant nuevo con: usuario owner, configuración base (planes por defecto), módulos activos configurados.
 - Ejecución por terminal, sin UI.
 
 **Frontend:** pantallas para inventario y facturación; lógica de ocultación de módulos inactivos.
 
 **Entregables:**
+
 - Inventario funcional con alertas de stock.
 - Boleta electrónica SUNAT desde la caja.
 - Módulos activables/desactivables por tenant.
@@ -278,11 +304,13 @@
 - Reporte de inventario agregado a la sección de reportes.
 
 **Testing:**
+
 - **TDD:** lógica de stock (descuento, alerta), emisión de boleta (formato SUNAT), activación/desactivación de módulos.
 - **Test-after:** integración con OSE (mock), UI de módulos opcionales.
 - **Capas:** unit + integration + E2E.
 
 **Criterio de "hecho":**
+
 - Vender un producto descuenta el stock y muestra alerta si queda bajo.
 - Si el gym tiene facturación activa, el cobro emite boleta electrónica.
 - Si el gym no tiene facturación activa, se mantiene el recibo interno.
@@ -295,18 +323,19 @@
 
 **Alcance:**
 
-| Componente | Detalle |
-|---|---|
-| Railway | Configuración de producción. Staging si aplica. Región São Paulo |
-| Dominio + SSL | Dominio personalizado con SSL automático (Railway) |
-| Cloudflare R2 | Backups diarios: pg_dump comprimido, retención 30 días |
-| pg-boss | Jobs programados en producción (vencimientos 6AM, recordatorios 8AM, backup 00AM) |
-| WhatsApp Business | Cuenta dedicada, verificación de empresa ante Meta, templates aprobados |
-| OSE | Credenciales de producción para gyms que activen facturación |
-| Configuración | Variables de entorno, secrets, configuración por environment |
-| Hardening | Helmet, CORS estricto (solo dominio frontend), rate limiting (`@nestjs/throttler`), HTTPS forzado |
+| Componente        | Detalle                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| Railway           | Configuración de producción. Staging si aplica. Región São Paulo                                  |
+| Dominio + SSL     | Dominio personalizado con SSL automático (Railway)                                                |
+| Cloudflare R2     | Backups diarios: pg_dump comprimido, retención 30 días                                            |
+| pg-boss           | Jobs programados en producción (vencimientos 6AM, recordatorios 8AM, backup 00AM)                 |
+| WhatsApp Business | Cuenta dedicada, verificación de empresa ante Meta, templates aprobados                           |
+| OSE               | Credenciales de producción para gyms que activen facturación                                      |
+| Configuración     | Variables de entorno, secrets, configuración por environment                                      |
+| Hardening         | Helmet, CORS estricto (solo dominio frontend), rate limiting (`@nestjs/throttler`), HTTPS forzado |
 
 **Entregables:**
+
 - Sistema desplegado y accesible por URL con dominio propio.
 - Backups automáticos funcionando.
 - Jobs programados en producción.
@@ -314,11 +343,13 @@
 - OSE configurado para emisión real.
 
 **Testing:**
+
 - Smoke tests en producción (login, CRUD básico, caja).
 - Verificación de backups (restauración de prueba).
 - Verificación de jobs programados en producción.
 
 **Criterio de "hecho":**
+
 - El sistema es accesible por URL con dominio propio + SSL.
 - Los backups diarios se ejecutan y almacenan en Cloudflare R2.
 - Los jobs programados corren en producción.
@@ -344,12 +375,14 @@
 - **Validación de producto:** revisión completa contra `docs/definicion-producto.md` — cada funcionalidad marcada como **Imprescindible** debe estar implementada y probada.
 
 **Entregables:**
+
 - Suite de E2E tests cubriendo los flujos principales.
 - Correcciones de performance aplicadas.
 - Checklist de seguridad revisado.
 - UI pulida y consistente.
 
 **Criterio de "hecho":**
+
 - E2E tests pasan para los flujos principales del producto.
 - No hay queries con tiempos inaceptables.
 - Checklist OWASP top 10 cubierto.
@@ -366,36 +399,37 @@
 
 ### 5.2 Capas de testing
 
-| Capa | Se activa en | Qué cubre | Enfoque |
-|---|---|---|---|
-| Unit tests | Fase 0 | Lógica de negocio, utilidades, transformaciones | TDD para lógica crítica; test-after para CRUD |
-| Integration tests | Fase 1 | Endpoints tRPC, queries con RLS, interacción entre módulos | Test-after con BD real (no mocks de BD) |
-| E2E tests | Fase 3 | Flujos completos frontend → backend → BD | Flujos críticos del negocio |
+| Capa              | Se activa en | Qué cubre                                                  | Enfoque                                       |
+| ----------------- | ------------ | ---------------------------------------------------------- | --------------------------------------------- |
+| Unit tests        | Fase 0       | Lógica de negocio, utilidades, transformaciones            | TDD para lógica crítica; test-after para CRUD |
+| Integration tests | Fase 1       | Endpoints tRPC, queries con RLS, interacción entre módulos | Test-after con BD real (no mocks de BD)       |
+| E2E tests         | Fase 3       | Flujos completos frontend → backend → BD                   | Flujos críticos del negocio                   |
 
 ### 5.3 TDD obligatorio
 
 La lógica de negocio crítica se desarrolla con test-first. Un error aquí tiene impacto directo en el negocio del gimnasio:
 
-| Dominio | Fase | Qué se testea |
-|---|---|---|
-| Vencimiento de membresías | 1 | Cálculo de fechas, estado vigente → por vencer → vencido |
-| Congelamiento | 1 | Extensión correcta de fecha de vencimiento |
-| Período de gracia | 1 | 1 día, transición de estados |
-| Permisos por rol | 1 | Qué puede y no puede hacer cada rol |
-| Caja y arqueo | 2 | Apertura, cobros, egresos, cierre, cuadre |
-| Activación de membresía | 2 | Pago completo activa la membresía |
-| Validación de vigencia | 2 | Vigente, gracia o vencido al ingresar |
-| Riesgo de abandono | 2 | Detección a los 7 días sin asistir |
-| Jobs programados | 3 | Detección de vencimientos, envío de recordatorios |
-| Generación de reportes | 3 | Cálculos correctos de ingresos, morosidad, asistencia |
-| Lógica de stock | 4 | Descuento al vender, alerta de stock bajo |
-| Emisión de boleta | 4 | Formato SUNAT correcto |
-| Activación de módulos | 4 | Módulo activo/inactivo por tenant |
-| RLS | 0–6 | Aislamiento de datos entre tenants en cada fase |
+| Dominio                   | Fase | Qué se testea                                            |
+| ------------------------- | ---- | -------------------------------------------------------- |
+| Vencimiento de membresías | 1    | Cálculo de fechas, estado vigente → por vencer → vencido |
+| Congelamiento             | 1    | Extensión correcta de fecha de vencimiento               |
+| Período de gracia         | 1    | 1 día, transición de estados                             |
+| Permisos por rol          | 1    | Qué puede y no puede hacer cada rol                      |
+| Caja y arqueo             | 2    | Apertura, cobros, egresos, cierre, cuadre                |
+| Activación de membresía   | 2    | Pago completo activa la membresía                        |
+| Validación de vigencia    | 2    | Vigente, gracia o vencido al ingresar                    |
+| Riesgo de abandono        | 2    | Detección a los 7 días sin asistir                       |
+| Jobs programados          | 3    | Detección de vencimientos, envío de recordatorios        |
+| Generación de reportes    | 3    | Cálculos correctos de ingresos, morosidad, asistencia    |
+| Lógica de stock           | 4    | Descuento al vender, alerta de stock bajo                |
+| Emisión de boleta         | 4    | Formato SUNAT correcto                                   |
+| Activación de módulos     | 4    | Módulo activo/inactivo por tenant                        |
+| RLS                       | 0–6  | Aislamiento de datos entre tenants en cada fase          |
 
 ### 5.4 Test-after
 
 Para código que no involucra lógica de negocio compleja:
+
 - Operaciones CRUD (crear, leer, actualizar, eliminar).
 - Búsquedas y filtros.
 - Componentes de UI.
@@ -432,12 +466,12 @@ Para código que no involucra lógica de negocio compleja:
 
 Funcionalidades que quedan preparadas en la arquitectura pero no se implementan en este ciclo:
 
-| Funcionalidad | Por qué queda fuera | Cómo la arquitectura lo soporta |
-|---|---|---|
-| Panel super-admin UI | Innecesario con pocos clientes; se usa script de onboarding | Tabla Tenant + estructura Platform module lista |
-| Observabilidad (logging + error tracking) | Prioridad menor al inicio | NestJS logger extensible; se agrega Sentry sin cambios de arquitectura |
-| Aviso automático de riesgo de abandono (WhatsApp API) | Hoy es por `wa.me` manual | pg-boss + WhatsApp service ya implementados; solo falta un job nuevo |
-| Portal/app del socio | El socio no accede al sistema en esta versión | tRPC puede servir otra SPA; auth extensible |
-| Multisede | Un solo local por negocio en esta versión | `tenant_id` extensible con `location_id` |
-| Permisos configurables por negocio | Roles fijos en esta versión | Tabla de permisos extensible |
-| Control de personal | Fuera del alcance del producto | Módulo separado agregable al monolito |
+| Funcionalidad                                         | Por qué queda fuera                                         | Cómo la arquitectura lo soporta                                        |
+| ----------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Panel super-admin UI                                  | Innecesario con pocos clientes; se usa script de onboarding | Tabla Tenant + estructura Platform module lista                        |
+| Observabilidad (logging + error tracking)             | Prioridad menor al inicio                                   | NestJS logger extensible; se agrega Sentry sin cambios de arquitectura |
+| Aviso automático de riesgo de abandono (WhatsApp API) | Hoy es por `wa.me` manual                                   | pg-boss + WhatsApp service ya implementados; solo falta un job nuevo   |
+| Portal/app del socio                                  | El socio no accede al sistema en esta versión               | tRPC puede servir otra SPA; auth extensible                            |
+| Multisede                                             | Un solo local por negocio en esta versión                   | `tenant_id` extensible con `location_id`                               |
+| Permisos configurables por negocio                    | Roles fijos en esta versión                                 | Tabla de permisos extensible                                           |
+| Control de personal                                   | Fuera del alcance del producto                              | Módulo separado agregable al monolito                                  |

@@ -27,10 +27,11 @@ export function CardTitle({
   return <Comp className={cn('text-xl font-semibold tracking-tight', className)} {...props} />;
 }
 
-export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return (
-    <p className={cn('text-sm text-[var(--color-muted-foreground)]', className)} {...props} />
-  );
+export function CardDescription({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLParagraphElement>) {
+  return <p className={cn('text-sm text-[var(--color-muted-foreground)]', className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {

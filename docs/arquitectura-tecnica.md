@@ -4,25 +4,25 @@
 
 ## 1. Stack overview
 
-| Component | Technology |
-|---|---|
-| Architecture pattern | Modular monolith |
-| Multi-tenancy | Row-level security (RLS) |
-| Backend | NestJS (TypeScript, ESM) |
-| Database | PostgreSQL |
-| ORM | Prisma |
-| API | tRPC (API de la aplicación 100% tRPC) |
-| Frontend | React + Vite (SPA) |
-| Auth | `@nestjs/jwt` (sin Passport) + cookies httpOnly (access + refresh con rotación) |
-| Job queue | pg-boss |
-| WhatsApp | Meta Cloud API (directa) |
-| SUNAT invoicing | OSE vía API REST |
-| Reports | ExcelJS + PDFKit |
-| Infrastructure | Railway (São Paulo) |
-| Deployment | Docker + GitHub Actions CI/CD |
-| Backups | Railway managed + pg_dump → Cloudflare R2 |
-| Security | Helmet + Throttler + bcrypt + CORS + Zod + RBAC (matriz central) + Audit log |
-| Testing | Vitest (api y web); integración RLS + auth contra Postgres real |
+| Component            | Technology                                                                      |
+| -------------------- | ------------------------------------------------------------------------------- |
+| Architecture pattern | Modular monolith                                                                |
+| Multi-tenancy        | Row-level security (RLS)                                                        |
+| Backend              | NestJS (TypeScript, ESM)                                                        |
+| Database             | PostgreSQL                                                                      |
+| ORM                  | Prisma                                                                          |
+| API                  | tRPC (API de la aplicación 100% tRPC)                                           |
+| Frontend             | React + Vite (SPA)                                                              |
+| Auth                 | `@nestjs/jwt` (sin Passport) + cookies httpOnly (access + refresh con rotación) |
+| Job queue            | pg-boss                                                                         |
+| WhatsApp             | Meta Cloud API (directa)                                                        |
+| SUNAT invoicing      | OSE vía API REST                                                                |
+| Reports              | ExcelJS + PDFKit                                                                |
+| Infrastructure       | Railway (São Paulo)                                                             |
+| Deployment           | Docker + GitHub Actions CI/CD                                                   |
+| Backups              | Railway managed + pg_dump → Cloudflare R2                                       |
+| Security             | Helmet + Throttler + bcrypt + CORS + Zod + RBAC (matriz central) + Audit log    |
+| Testing              | Vitest (api y web); integración RLS + auth contra Postgres real                 |
 
 > **Nota de versiones (Fase 0):** NestJS 12 (ESM puro), Prisma 6, TypeScript 6.0.3 fijo en todo el monorepo, tRPC 11, React 19 + Vite 8. NestJS 12 se distribuye como ESM, por lo que el backend es un proyecto ESM nativo (`"type": "module"`, `nodenext`) y el runner de tests es Vitest (no Jest) en ambos paquetes.
 
@@ -40,18 +40,18 @@ Una sola aplicación desplegable con módulos internos bien delimitados. Cada m�
 
 ### Modules
 
-| Module | Type | Responsibility |
-|---|---|---|
-| Clients | Core | Registro de clientes, historial, código QR |
-| Memberships | Core | Planes, precios, congelamiento, vencimiento |
-| Payments | Core | Caja, registro de pagos, arqueo diario |
-| Billing | Optional/Activable | Boleta electrónica SUNAT vía OSE |
-| Access | Core | Validación de ingreso, registro de asistencia |
-| Communication | Core | Mensajes automáticos por WhatsApp |
-| Reports | Core | Dashboard, exportación a Excel/CSV y PDF |
-| Users | Core | Autenticación, roles, audit log |
-| Inventory | Optional/Activable | Catálogo de productos, stock, ventas |
-| Platform | Core | Gestión de tenants, configuración, onboarding |
+| Module        | Type               | Responsibility                                |
+| ------------- | ------------------ | --------------------------------------------- |
+| Clients       | Core               | Registro de clientes, historial, código QR    |
+| Memberships   | Core               | Planes, precios, congelamiento, vencimiento   |
+| Payments      | Core               | Caja, registro de pagos, arqueo diario        |
+| Billing       | Optional/Activable | Boleta electrónica SUNAT vía OSE              |
+| Access        | Core               | Validación de ingreso, registro de asistencia |
+| Communication | Core               | Mensajes automáticos por WhatsApp             |
+| Reports       | Core               | Dashboard, exportación a Excel/CSV y PDF      |
+| Users         | Core               | Autenticación, roles, audit log               |
+| Inventory     | Optional/Activable | Catálogo de productos, stock, ventas          |
+| Platform      | Core               | Gestión de tenants, configuración, onboarding |
 
 ---
 
@@ -130,14 +130,14 @@ React puro con Vite como bundler. Sin framework encima (no SSR).
 
 ### Key libraries
 
-| Library | Purpose |
-|---|---|
-| shadcn/ui + Radix | Component library (accessible, customizable) |
-| TanStack Table | Data tables (clients, payments, attendance) |
-| TanStack Router | Client-side routing |
-| Recharts | Dashboard charts |
-| React Hook Form + Zod | Form management with validation |
-| @trpc/react-query | tRPC client with React Query caching |
+| Library               | Purpose                                      |
+| --------------------- | -------------------------------------------- |
+| shadcn/ui + Radix     | Component library (accessible, customizable) |
+| TanStack Table        | Data tables (clients, payments, attendance)  |
+| TanStack Router       | Client-side routing                          |
+| Recharts              | Dashboard charts                             |
+| React Hook Form + Zod | Form management with validation              |
+| @trpc/react-query     | tRPC client with React Query caching         |
 
 ---
 
@@ -173,11 +173,11 @@ Auth propio con `@nestjs/jwt` (firma/verificación de JWT) y `bcrypt` (hash de c
 
 ### Roles (fixed in MVP)
 
-| Role | Permissions |
-|---|---|
-| Owner | Acceso total, configuración, correcciones auditadas |
-| Admin | Igual que owner excepto configuración del tenant |
-| Receptionist | Control de acceso, cobros, consulta de clientes |
+| Role         | Permissions                                         |
+| ------------ | --------------------------------------------------- |
+| Owner        | Acceso total, configuración, correcciones auditadas |
+| Admin        | Igual que owner excepto configuración del tenant    |
+| Receptionist | Control de acceso, cobros, consulta de clientes     |
 
 ---
 
@@ -191,11 +191,11 @@ Cola de trabajos que usa PostgreSQL como backend. Sin Redis.
 
 ### Scheduled jobs
 
-| Job | Schedule | Description |
-|---|---|---|
-| Membership expiration check | Diario 6:00 AM (Lima) | Marca membresías vencidas y en período de gracia |
-| WhatsApp reminders | Diario 8:00 AM (Lima) | Envía recordatorios de vencimiento |
-| Database backup | Diario 00:00 AM (Lima) | pg_dump a Cloudflare R2 |
+| Job                         | Schedule               | Description                                      |
+| --------------------------- | ---------------------- | ------------------------------------------------ |
+| Membership expiration check | Diario 6:00 AM (Lima)  | Marca membresías vencidas y en período de gracia |
+| WhatsApp reminders          | Diario 8:00 AM (Lima)  | Envía recordatorios de vencimiento               |
+| Database backup             | Diario 00:00 AM (Lima) | pg_dump a Cloudflare R2                          |
 
 ---
 
@@ -209,11 +209,11 @@ Conexión directa a la API oficial de WhatsApp de Meta, sin BSP intermediario.
 
 ### Message templates
 
-| Template | Trigger | Category |
-|---|---|---|
-| Welcome | Registro de nuevo cliente | Utility |
-| Payment confirmation | Pago registrado | Utility |
-| Expiration reminder | Membresía por vencer (días configurables) | Utility |
+| Template             | Trigger                                   | Category |
+| -------------------- | ----------------------------------------- | -------- |
+| Welcome              | Registro de nuevo cliente                 | Utility  |
+| Payment confirmation | Pago registrado                           | Utility  |
+| Expiration reminder  | Membresía por vencer (días configurables) | Utility  |
 
 ### Implementation pattern
 
@@ -250,13 +250,13 @@ Dos librerías especializadas: ExcelJS para `.xlsx` y PDFKit para PDF.
 
 ### Reports
 
-| Report | Formats | Key data |
-|---|---|---|
-| Revenue | Excel, PDF | Ingresos por período, desglose por método de pago |
-| Clients | Excel, PDF | Activos, vencidos, nuevos registros |
-| Attendance | Excel, PDF | Diaria/semanal/mensual, horas pico |
-| Cash register | Excel, PDF | Apertura, ingresos, egresos, saldo de cierre |
-| Inventory | Excel, PDF | Niveles de stock, ventas, alertas de stock bajo |
+| Report        | Formats    | Key data                                          |
+| ------------- | ---------- | ------------------------------------------------- |
+| Revenue       | Excel, PDF | Ingresos por período, desglose por método de pago |
+| Clients       | Excel, PDF | Activos, vencidos, nuevos registros               |
+| Attendance    | Excel, PDF | Diaria/semanal/mensual, horas pico                |
+| Cash register | Excel, PDF | Apertura, ingresos, egresos, saldo de cierre      |
+| Inventory     | Excel, PDF | Niveles de stock, ventas, alertas de stock bajo   |
 
 ---
 
@@ -270,10 +270,10 @@ PaaS que despliega desde Git. PostgreSQL managed incluido. Región São Paulo (~
 
 ### Environments
 
-| Environment | Branch | Purpose |
-|---|---|---|
-| Production | `main` | Sistema en vivo |
-| Staging | `develop` | Pruebas pre-producción |
+| Environment | Branch    | Purpose                |
+| ----------- | --------- | ---------------------- |
+| Production  | `main`    | Sistema en vivo        |
+| Staging     | `develop` | Pruebas pre-producción |
 
 ---
 
@@ -303,10 +303,10 @@ Doble capa de respaldo independiente.
 
 ### Backup strategy
 
-| Layer | Type | Retention | Recovery |
-|---|---|---|---|
-| Railway | Point-in-time recovery | Según plan de Railway | Minutos (automatizado) |
-| Cloudflare R2 | pg_dump diario (comprimido) | 30 días | Restauración manual a cualquier PostgreSQL |
+| Layer         | Type                        | Retention             | Recovery                                   |
+| ------------- | --------------------------- | --------------------- | ------------------------------------------ |
+| Railway       | Point-in-time recovery      | Según plan de Railway | Minutos (automatizado)                     |
+| Cloudflare R2 | pg_dump diario (comprimido) | 30 días               | Restauración manual a cualquier PostgreSQL |
 
 ---
 
@@ -314,27 +314,27 @@ Doble capa de respaldo independiente.
 
 Stack de seguridad por capas integrado en NestJS.
 
-| Layer | Tool | Purpose |
-|---|---|---|
-| HTTP headers | Helmet | CSP, HSTS, X-Frame-Options |
-| Rate limiting | @nestjs/throttler (rutas Nest) + rate-limit en la capa tRPC | Límite **estricto** por IP en mutaciones públicas (`login`/`refresh`/`logout`) **y** un límite **baseline** por IP en todo `/trpc` (cubre futuras mutaciones), ya que `/trpc` se monta como middleware Express. La IP real se deriva con `trust proxy` (`TRUST_PROXY`: 0 en local, 1 tras el proxy de Railway) para que el bucket no colapse detrás del proxy. Store en memoria (Fase 0) → distribuido (Fase 5) |
-| Passwords | bcrypt | Hash de contraseñas (argon2 como upgrade futuro) |
-| CORS | NestJS CORS | Estricto, solo dominio del frontend |
-| Input validation | Zod | Validación de schema en cada procedimiento tRPC |
-| AuthN / AuthZ | Procedimientos base tRPC + matriz RBAC | Sesión y rol/permiso en cada operación (401/403) |
-| Transport | HTTPS | Forzado por Railway (SSL automático) |
-| Data isolation | PostgreSQL RLS | Filtrado de filas por tenant |
-| Audit trail | `AuditService` (actor desde el contexto) | Registra quién hizo qué, cuándo, para cuál tenant. Se escribe en la **misma transacción** que la operación auditada (Unit of Work): atómico, sin huecos ni estado fantasma |
+| Layer            | Tool                                                        | Purpose                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP headers     | Helmet                                                      | CSP, HSTS, X-Frame-Options                                                                                                                                                                                                                                                                                                                                                                                      |
+| Rate limiting    | @nestjs/throttler (rutas Nest) + rate-limit en la capa tRPC | Límite **estricto** por IP en mutaciones públicas (`login`/`refresh`/`logout`) **y** un límite **baseline** por IP en todo `/trpc` (cubre futuras mutaciones), ya que `/trpc` se monta como middleware Express. La IP real se deriva con `trust proxy` (`TRUST_PROXY`: 0 en local, 1 tras el proxy de Railway) para que el bucket no colapse detrás del proxy. Store en memoria (Fase 0) → distribuido (Fase 5) |
+| Passwords        | bcrypt                                                      | Hash de contraseñas (argon2 como upgrade futuro)                                                                                                                                                                                                                                                                                                                                                                |
+| CORS             | NestJS CORS                                                 | Estricto, solo dominio del frontend                                                                                                                                                                                                                                                                                                                                                                             |
+| Input validation | Zod                                                         | Validación de schema en cada procedimiento tRPC                                                                                                                                                                                                                                                                                                                                                                 |
+| AuthN / AuthZ    | Procedimientos base tRPC + matriz RBAC                      | Sesión y rol/permiso en cada operación (401/403)                                                                                                                                                                                                                                                                                                                                                                |
+| Transport        | HTTPS                                                       | Forzado por Railway (SSL automático)                                                                                                                                                                                                                                                                                                                                                                            |
+| Data isolation   | PostgreSQL RLS                                              | Filtrado de filas por tenant                                                                                                                                                                                                                                                                                                                                                                                    |
+| Audit trail      | `AuditService` (actor desde el contexto)                    | Registra quién hizo qué, cuándo, para cuál tenant. Se escribe en la **misma transacción** que la operación auditada (Unit of Work): atómico, sin huecos ni estado fantasma                                                                                                                                                                                                                                      |
 
 ### Autorización — matriz RBAC central + default-deny
 
 Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca por `t.procedure` crudo (salvo los `publicProcedure` explícitos: login/refresh/logout):
 
-| Procedimiento | Exige | Falla con |
-|---|---|---|
-| `publicProcedure` | nada | — |
-| `protectedProcedure` | sesión válida (cookie de access) | `UNAUTHORIZED` → **401** |
-| `actionProcedure(action)` | permiso del rol según la matriz | `FORBIDDEN` → **403** |
+| Procedimiento             | Exige                            | Falla con                |
+| ------------------------- | -------------------------------- | ------------------------ |
+| `publicProcedure`         | nada                             | —                        |
+| `protectedProcedure`      | sesión válida (cookie de access) | `UNAUTHORIZED` → **401** |
+| `actionProcedure(action)` | permiso del rol según la matriz  | `FORBIDDEN` → **403**    |
 
 - La **matriz RBAC** (`common/authz/permissions.ts`) es la única fuente de verdad `rol → acciones`, con regla **default-deny** (lo no permitido explícitamente se niega).
 - tRPC mapea el código de `TRPCError` al status HTTP automáticamente; el `errorFormatter` central expone `code` + `message` (+ errores Zod) sin stacktraces.
@@ -343,15 +343,15 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 
 ### OWASP top 10 coverage
 
-| Vulnerability | Mitigation |
-|---|---|
-| Injection | Prisma parameterized queries + Zod input validation |
-| Broken auth | JWT con expiración corta + refresh tokens + bcrypt |
-| Sensitive data exposure | HTTPS forzado; sin datos de salud almacenados |
-| Broken access control | RLS + RBAC central (matriz rol→acciones, default-deny) → 401/403 |
-| Security misconfiguration | Helmet + CORS estricto |
-| XSS | Zod input sanitization + React auto-escaping |
-| CSRF | Cookies `SameSite=Lax` + CORS estricto (origen único con credenciales). Suficiente en Fase 0; token CSRF explícito (double-submit / header) → hardening Fase 6 |
+| Vulnerability             | Mitigation                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Injection                 | Prisma parameterized queries + Zod input validation                                                                                                            |
+| Broken auth               | JWT con expiración corta + refresh tokens + bcrypt                                                                                                             |
+| Sensitive data exposure   | HTTPS forzado; sin datos de salud almacenados                                                                                                                  |
+| Broken access control     | RLS + RBAC central (matriz rol→acciones, default-deny) → 401/403                                                                                               |
+| Security misconfiguration | Helmet + CORS estricto                                                                                                                                         |
+| XSS                       | Zod input sanitization + React auto-escaping                                                                                                                   |
+| CSRF                      | Cookies `SameSite=Lax` + CORS estricto (origen único con credenciales). Suficiente en Fase 0; token CSRF explícito (double-submit / header) → hardening Fase 6 |
 
 ---
 
@@ -359,12 +359,12 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 
 El diseño técnico soporta las funcionalidades marcadas como "fase futura" en el documento de producto:
 
-| Feature | How the architecture supports it |
-|---|---|
-| Multisede | `tenant_id` extensible con `location_id`; estructura modular permite módulo Location |
-| Portal del socio | El backend tRPC sirve tanto la SPA admin como una futura app del socio |
-| Otros rubros | Activación de módulos por tenant; módulo Platform maneja la configuración |
-| Multimoneda | Schema Prisma soporta campo de moneda; capa de localización |
-| MFA | Estrategia TOTP sobre el `TokenService` propio (sin Passport) |
-| Cloudflare WAF | Se agrega como reverse proxy sin cambios de código |
-| API para terceros | Se agrega capa de controllers REST junto a tRPC |
+| Feature           | How the architecture supports it                                                     |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| Multisede         | `tenant_id` extensible con `location_id`; estructura modular permite módulo Location |
+| Portal del socio  | El backend tRPC sirve tanto la SPA admin como una futura app del socio               |
+| Otros rubros      | Activación de módulos por tenant; módulo Platform maneja la configuración            |
+| Multimoneda       | Schema Prisma soporta campo de moneda; capa de localización                          |
+| MFA               | Estrategia TOTP sobre el `TokenService` propio (sin Passport)                        |
+| Cloudflare WAF    | Se agrega como reverse proxy sin cambios de código                                   |
+| API para terceros | Se agrega capa de controllers REST junto a tRPC                                      |

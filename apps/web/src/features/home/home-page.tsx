@@ -3,7 +3,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { trpc } from '@/lib/trpc';
 
 export function HomePage() {
-  const { data: user, isLoading, isError, error } = trpc.users.whoami.useQuery(undefined, {
+  const {
+    data: user,
+    isLoading,
+    isError,
+    error,
+  } = trpc.users.whoami.useQuery(undefined, {
     staleTime: Infinity,
   });
 
@@ -16,7 +21,11 @@ export function HomePage() {
       </CardHeader>
       <CardContent>
         {isLoading && (
-          <p role="status" aria-live="polite" className="text-sm text-[var(--color-muted-foreground)]">
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-sm text-[var(--color-muted-foreground)]"
+          >
             Cargando…
           </p>
         )}

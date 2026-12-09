@@ -73,7 +73,11 @@ describe('Auth · login/refresh/rotación/reuse/logout (integración)', () => {
 
   it('login válido devuelve tokens, crea el refresh token y audita', async () => {
     const u = await newUser();
-    const result = await auth.login({ tenantSlug: u.tenantSlug, email: u.email, password: PASSWORD });
+    const result = await auth.login({
+      tenantSlug: u.tenantSlug,
+      email: u.email,
+      password: PASSWORD,
+    });
 
     expect(result.accessToken).toBeTruthy();
     expect(result.refreshToken).toBeTruthy();
@@ -98,7 +102,11 @@ describe('Auth · login/refresh/rotación/reuse/logout (integración)', () => {
 
   it('refresh rota el token: revoca el anterior, crea uno nuevo y audita', async () => {
     const u = await newUser();
-    const first = await auth.login({ tenantSlug: u.tenantSlug, email: u.email, password: PASSWORD });
+    const first = await auth.login({
+      tenantSlug: u.tenantSlug,
+      email: u.email,
+      password: PASSWORD,
+    });
 
     const rotated = await auth.refresh(first.refreshToken);
     expect(rotated.refreshToken).not.toBe(first.refreshToken);
@@ -119,7 +127,11 @@ describe('Auth · login/refresh/rotación/reuse/logout (integración)', () => {
 
   it('reutilizar un refresh ya rotado revoca TODA la familia y audita el evento', async () => {
     const u = await newUser();
-    const first = await auth.login({ tenantSlug: u.tenantSlug, email: u.email, password: PASSWORD });
+    const first = await auth.login({
+      tenantSlug: u.tenantSlug,
+      email: u.email,
+      password: PASSWORD,
+    });
     const rotated = await auth.refresh(first.refreshToken); // rota: first queda revocado
 
     // Replay del token ya rotado → reutilización.
@@ -132,7 +144,9 @@ describe('Auth · login/refresh/rotación/reuse/logout (integración)', () => {
     expect(active).toHaveLength(0);
 
     // El nuevo token ya no sirve: su sesión fue invalidada.
-    await expect(auth.refresh(rotated.refreshToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    await expect(auth.refresh(rotated.refreshToken)).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    });
 
     const reuseAudits = await owner.auditLog.findMany({
       where: { tenantId: u.tenantId, action: 'auth.refresh_reuse_detected' },
@@ -142,7 +156,11 @@ describe('Auth · login/refresh/rotación/reuse/logout (integración)', () => {
 
   it('logout revoca la sesión y audita; un segundo logout es idempotente', async () => {
     const u = await newUser();
-    const session = await auth.login({ tenantSlug: u.tenantSlug, email: u.email, password: PASSWORD });
+    const session = await auth.login({
+      tenantSlug: u.tenantSlug,
+      email: u.email,
+      password: PASSWORD,
+    });
 
     await auth.logout(session.refreshToken);
 
