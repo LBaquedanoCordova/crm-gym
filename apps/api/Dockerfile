@@ -33,6 +33,13 @@ RUN pnpm --filter @crm-gym/shared build \
   && pnpm --filter @crm-gym/api build
 
 # ---- Runtime ----
+# Nota de diseño (Fase 0): la imagen conserva el workspace instalado (incluye el
+# CLI de Prisma, devDependency) porque el arranque aplica `prisma migrate deploy`
+# —en compose la BD solo existe en runtime, no en build—. Un slim agresivo
+# (`pnpm deploy --prod`) quitaría ese CLI y rompería la migración de arranque;
+# mover `prisma` a `dependencies` lo repondría pero reclasificaría sus advisories
+# transitivas a scope RUNTIME y las metería en el gate de seguridad. El slim real
+# = DESACOPLAR la migración del arranque (paso de release), decisión de Fase 5.
 FROM base AS runtime
 ENV NODE_ENV=production
 # Se copia el workspace ya instalado y compilado (preserva el store pnpm).

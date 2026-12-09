@@ -132,20 +132,34 @@ jobs:
           cache-to: type=gha,scope=web,mode=max
 
   # ---- Seguridad de dependencias ----
+  # Modelo: gate por DIFF + SCOPE (no escaneo de estado absoluto). El corte de
+  # merges lo hace `dependency-review` sobre las dependencias que el PR AÑADE,
+  # limitado al scope `runtime` (la superficie de ataque del servicio desplegado).
+  # El tooling de build/dev (p. ej. el CLI de Prisma) queda fuera por scope, sin
+  # denylist. El mantenimiento continuo lo cubre Dependabot (ver .github/dependabot.yml).
   security:
     name: Security
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # para que dependency-review comente el resumen en el PR
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # Corta merges que introduzcan dependencias vulnerables (solo en PRs).
+      # Gate diff-based: corta un PR que INTRODUZCA una dependencia de runtime
+      # vulnerable (high+). `fail-on-scopes: runtime` deja fuera el tooling de
+      # build/dev, que no es superficie de ataque del servicio. Requiere Dependency
+      # Graph habilitado en el repo. Solo aplica en PRs (compara base...head).
       - name: Dependency review
         if: ${{ github.event_name == 'pull_request' }}
         uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: high
-      # Auditoría informativa del árbol instalado (no bloquea).
-      - name: pnpm audit
+          fail-on-scopes: runtime
+          comment-summary-in-pr: on-failure
+      # Auditoría del árbol completo (incluye dev tooling): visibilidad, NO gatea.
+      # El corte real de merges lo hace el diff-review de arriba.
+      - name: pnpm audit (informativo)
         run: pnpm audit --audit-level=high || true

@@ -1,0 +1,41 @@
+# Mantenimiento continuo de dependencias (parcheo sostenible en el tiempo).
+# Complementa el gate diff-based de dependency-review (ver .github/workflows/ci.yml):
+# Dependabot abre PRs para subir versiones y resolver advisories; el gate de CI
+# valida que ningún PR introduzca dependencias de runtime vulnerables.
+version: 2
+updates:
+  # Workspace pnpm (lee pnpm-lock.yaml en la raíz).
+  - package-ecosystem: npm
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    labels:
+      - dependencies
+    groups:
+      # Agrupa minors/patches para reducir ruido de PRs.
+      production-minor-patch:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      dev-minor-patch:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+
+  # Acciones de GitHub usadas en los workflows de CI.
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+    labels:
+      - dependencies
+      - github-actions
+    groups:
+      github-actions:
+        patterns:
+          - '*'
