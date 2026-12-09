@@ -1,7 +1,14 @@
 # Mantenimiento continuo de dependencias (parcheo sostenible en el tiempo).
 # Complementa el gate diff-based de dependency-review (ver .github/workflows/ci.yml):
-# Dependabot abre PRs para subir versiones y resolver advisories; el gate de CI
-# valida que ningún PR introduzca dependencias de runtime vulnerables.
+# Dependabot abre PRs para subir versiones; el gate de CI valida que ningún PR
+# introduzca dependencias de runtime vulnerables.
+#
+# Objetivo de esta config: poco ruido y validación segura.
+#  - Agrupa paquetes relacionados en un solo PR (en vez de uno por paquete).
+#  - Prisma viaja SIEMPRE en bloque (CLI + client + adapter deben ir alineados).
+#  - Los saltos MAJOR no se abren automáticamente: se adoptan de forma deliberada
+#    en su propia tarea (p. ej. Prisma 6→7 hoy rompe el build). Las ALERTAS de
+#    seguridad siguen activas aunque aquí se ignoren los majors de version-update.
 version: 2
 updates:
   # Workspace pnpm (lee pnpm-lock.yaml en la raíz).
@@ -10,21 +17,33 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+      timezone: America/Lima
+    open-pull-requests-limit: 5
     labels:
       - dependencies
+    commit-message:
+      prefix: build(deps)
+      prefix-development: build(deps-dev)
     groups:
-      # Agrupa minors/patches para reducir ruido de PRs.
-      production-minor-patch:
-        dependency-type: production
+      # Prisma en bloque: el CLI (prisma), el client (@prisma/client) y el adapter
+      # (@prisma/adapter-pg) deben estar en la MISMA versión. Un único PR evita
+      # estados con versiones mezcladas.
+      prisma:
+        patterns:
+          - 'prisma'
+          - '@prisma/*'
+      # Resto de actualizaciones de bajo riesgo (prod + dev) en un solo PR.
+      npm-minor-patch:
+        patterns:
+          - '*'
         update-types:
           - minor
           - patch
-      dev-minor-patch:
-        dependency-type: development
+    ignore:
+      # Majors fuera del flujo automático (se suben en una tarea dedicada).
+      - dependency-name: '*'
         update-types:
-          - minor
-          - patch
+          - version-update:semver-major
 
   # Acciones de GitHub usadas en los workflows de CI.
   - package-ecosystem: github-actions
@@ -32,6 +51,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+      timezone: America/Lima
+    open-pull-requests-limit: 5
     labels:
       - dependencies
       - github-actions
