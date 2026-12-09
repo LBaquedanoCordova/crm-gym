@@ -1,0 +1,11 @@
+node_modules
+dist
+build
+coverage
+pnpm-lock.yaml
+apps/api/src/generated
+apps/web/dist
+# Skills vendorizadas y memoria del proyecto: no reformatear.
+.claude
+# Reglas del proyecto: se editan solo con confirmación explícita.
+CLAUDE.md

@@ -1,0 +1,370 @@
+# Arquitectura técnica — CRM Gimnasios
+
+> Decisiones técnicas confirmadas en la fase de selección de tecnologías (2026-12-04). Solo contiene las tecnologías elegidas, sin comparativas ni alternativas descartadas.
+
+## 1. Stack overview
+
+| Component            | Technology                                                                      |
+| -------------------- | ------------------------------------------------------------------------------- |
+| Architecture pattern | Modular monolith                                                                |
+| Multi-tenancy        | Row-level security (RLS)                                                        |
+| Backend              | NestJS (TypeScript, ESM)                                                        |
+| Database             | PostgreSQL                                                                      |
+| ORM                  | Prisma                                                                          |
+| API                  | tRPC (API de la aplicación 100% tRPC)                                           |
+| Frontend             | React + Vite (SPA)                                                              |
+| Auth                 | `@nestjs/jwt` (sin Passport) + cookies httpOnly (access + refresh con rotación) |
+| Job queue            | pg-boss                                                                         |
+| WhatsApp             | Meta Cloud API (directa)                                                        |
+| SUNAT invoicing      | OSE vía API REST                                                                |
+| Reports              | ExcelJS + PDFKit                                                                |
+| Infrastructure       | Railway (São Paulo)                                                             |
+| Deployment           | Docker + GitHub Actions CI/CD                                                   |
+| Backups              | Railway managed + pg_dump → Cloudflare R2                                       |
+| Security             | Helmet + Throttler + bcrypt + CORS + Zod + RBAC (matriz central) + Audit log    |
+| Testing              | Vitest (api y web); integración RLS + auth contra Postgres real                 |
+
+> **Nota de versiones (Fase 0):** NestJS 12 (ESM puro), Prisma 6, TypeScript 6.0.3 fijo en todo el monorepo, tRPC 11, React 19 + Vite 8. NestJS 12 se distribuye como ESM, por lo que el backend es un proyecto ESM nativo (`"type": "module"`, `nodenext`) y el runner de tests es Vitest (no Jest) en ambos paquetes.
+
+> **Contratos compartidos (Fase 0):** el paquete `@crm-gym/shared` (ESM, compilado con `tsc`) contiene los contratos que back y front deben compartir sin duplicar: el schema Zod de login y las constantes/derivados de roles (`ROLES`, `ROLE_LABELS`, `TEAM_MANAGER_ROLES`). Evita que el schema de validación o la lista de roles se desincronicen entre `apps/api` y `apps/web`. El orden de build topológico (`shared` antes que `api`/`web`) lo resuelve pnpm; los scripts de raíz compilan `shared` primero.
+
+---
+
+## 2. Architecture pattern — Modular monolith
+
+Una sola aplicación desplegable con módulos internos bien delimitados. Cada módulo encapsula su dominio (controller, service, repository, DTOs) y se comunica con otros módulos a través de interfaces definidas.
+
+**Por qué se eligió:** balance entre simplicidad de despliegue (un solo proceso) y separación de responsabilidades. Permite extraer módulos a microservicios en el futuro si la escala lo requiere.
+**Ventaja:** un solo deploy, un solo repo, debugging directo.
+**Desventaja:** los módulos comparten proceso — un error no controlado puede afectar todo el sistema.
+
+### Modules
+
+| Module        | Type               | Responsibility                                |
+| ------------- | ------------------ | --------------------------------------------- |
+| Clients       | Core               | Registro de clientes, historial, código QR    |
+| Memberships   | Core               | Planes, precios, congelamiento, vencimiento   |
+| Payments      | Core               | Caja, registro de pagos, arqueo diario        |
+| Billing       | Optional/Activable | Boleta electrónica SUNAT vía OSE              |
+| Access        | Core               | Validación de ingreso, registro de asistencia |
+| Communication | Core               | Mensajes automáticos por WhatsApp             |
+| Reports       | Core               | Dashboard, exportación a Excel/CSV y PDF      |
+| Users         | Core               | Autenticación, roles, audit log               |
+| Inventory     | Optional/Activable | Catálogo de productos, stock, ventas          |
+| Platform      | Core               | Gestión de tenants, configuración, onboarding |
+
+---
+
+## 3. Multi-tenancy — Row-level security (RLS)
+
+Una sola base de datos, un solo schema. Cada tabla tiene una columna `tenant_id`. PostgreSQL RLS policies filtran los datos automáticamente a nivel de BD.
+
+**Por qué se eligió:** aislamiento lógico garantizado por la BD, no solo por el código. Si un query omite el filtro, RLS lo aplica igual.
+**Ventaja:** eficiente en recursos (un solo pool de conexiones); migraciones triviales.
+**Desventaja:** aislamiento lógico, no físico. Respaldos individuales por tenant requieren extracción por `tenant_id`.
+
+### Implementation pattern
+
+- JWT incluye `tenantId`. El contexto tRPC lo extrae en cada request y lo deja en un `AsyncLocalStorage`.
+- **Prisma Client Extension (operaciones sueltas):** cada operación de modelo corre en una **transacción interactiva** que fija `set_config('app.current_tenant', $tenantId, true)` y re-despacha la query sobre esa misma conexión (el GUC LOCAL aplica solo a esa transacción; la conexión del pool queda limpia tras el COMMIT). El cliente runtime se conecta con el rol `app_user` (no-owner, sujeto a RLS).
+- **Unit of Work (`PrismaService.withTenant`):** para mutaciones que deben commitear junto a otras escrituras (p. ej. su registro de auditoría), abre una transacción interactiva, fija el GUC una vez y ejecuta todas las escrituras sobre el mismo `tx` (atómicas, bajo RLS).
+- PostgreSQL RLS policies en cada tabla con scope de tenant (`ENABLE`+`FORCE`): `USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)` (+ `WITH CHECK` en escrituras). El `NULLIF` hace que la ausencia de contexto falle-cerrado (0 filas) en vez de error de cast.
+
+---
+
+## 4. Backend — NestJS (TypeScript)
+
+Framework opinionado con arquitectura modular nativa. Módulos, guards, interceptors y dependency injection resuelven multi-tenancy y auth de forma transversal.
+
+**Por qué se eligió:** su sistema de módulos calza directamente con el monolito modular. Un solo lenguaje para backend y frontend.
+**Ventaja:** ecosistema enorme para integraciones; excelente soporte de herramientas de IA.
+**Desventaja:** rendimiento inferior a Java/C# en operaciones CPU-intensivas (no es cuello de botella para ~200 clientes por gym).
+
+---
+
+## 5. Database — PostgreSQL
+
+Base de datos relacional con el mejor soporte de RLS del mercado.
+
+**Por qué se eligió:** RLS nativo y maduro; excelente soporte de JSONB, arrays y enums; extensiones útiles (pgcrypto).
+**Ventaja:** comunidad enorme; disponible en todos los proveedores cloud.
+**Desventaja:** configuración inicial más compleja que MySQL (irrelevante con Railway managed).
+
+---
+
+## 6. ORM — Prisma
+
+Schema declarativo como fuente de verdad. Genera tipos TypeScript perfectos y migraciones predecibles.
+
+**Por qué se eligió:** schema Prisma define modelos, genera tipos TS y migraciones. Client Extensions permiten inyectar RLS limpiamente.
+**Ventaja:** autocompletado total, errores en compile-time, migraciones robustas.
+**Desventaja:** agrega una capa de abstracción; queries SQL crudos menos ergonómicos que alternativas SQL-first.
+
+### Generador y driver adapter (Fase 0)
+
+En un monorepo ESM puro se adopta el nuevo generador **`prisma-client`** (ESM-first) con `output` explícito a `apps/api/src/generated/prisma` (código generado, ignorado en git y regenerado en cada build/CI). Este generador no usa el engine binario por defecto: requiere un **driver adapter**, por lo que el cliente se instancia con `@prisma/adapter-pg` sobre un `Pool` de `pg`.
+
+El adapter **no cambia las semánticas de RLS**: la extensión de RLS sigue abriendo una transacción interactiva por operación y fijando el GUC LOCAL (`set_config('app.current_tenant', …, true)`), de modo que la conexión del pool vuelve limpia tras el COMMIT y el aislamiento por tenant se mantiene fail-closed (ver §3). El rol de conexión sigue siendo `app_user` (no-owner) en runtime y owner en migración/seed.
+
+---
+
+## 7. API — tRPC
+
+RPC con tipado end-to-end entre NestJS y React sin generación de código.
+
+**Por qué se eligió:** type-safety total — defines el procedimiento en el backend y el frontend tiene autocompletado instantáneo.
+**Ventaja:** elimina errores de sincronización de tipos; excelente DX para un solo developer.
+**Desventaja:** acoplado a TypeScript en ambos extremos; no genera Swagger. Si se necesita API pública en el futuro, se agrega una capa REST específica.
+
+**Unificación en tRPC (Fase 0):** la API que consume la SPA es **100% tRPC** — login/refresh/logout incluidos, como mutaciones que setean/limpian cookies httpOnly vía `ctx.res` (el adapter Express de tRPC v11 expone `res` en `createContext`). Las **únicas superficies no-tRPC** no son API de la aplicación: la sonda de salud (`@nestjs/terminus`, `/health/live` y `/health/ready`, concern de orquestación) y los webhooks entrantes de terceros (WhatsApp/Meta en Fase 3, OSE en Fase 4), cuyo contrato HTTP y autenticación por firma los dicta el tercero. No se mezcla REST con tRPC para la lógica de la aplicación (evita deuda técnica).
+
+---
+
+## 8. Frontend — React + Vite (SPA)
+
+React puro con Vite como bundler. Sin framework encima (no SSR).
+
+**Por qué se eligió:** el CRM es una app autenticada — no necesita SEO ni SSR. Vite ofrece HMR instantáneo.
+**Ventaja:** setup simple; acceso al ecosistema completo de componentes React.
+**Desventaja:** sin SSR out-of-the-box (irrelevante para este caso).
+
+### Key libraries
+
+| Library               | Purpose                                      |
+| --------------------- | -------------------------------------------- |
+| shadcn/ui + Radix     | Component library (accessible, customizable) |
+| TanStack Table        | Data tables (clients, payments, attendance)  |
+| TanStack Router       | Client-side routing                          |
+| Recharts              | Dashboard charts                             |
+| React Hook Form + Zod | Form management with validation              |
+| @trpc/react-query     | tRPC client with React Query caching         |
+
+---
+
+## 9. Authentication — `@nestjs/jwt` (sin Passport)
+
+Auth propio con `@nestjs/jwt` (firma/verificación de JWT) y `bcrypt` (hash de contraseñas). **Sin Passport:** en un diseño tRPC-first, las estrategias y guards HTTP de Passport no tienen consumidor, así que se elimina del stack. La autenticación y la autorización se aplican con **procedimientos base reutilizables de tRPC** (ver §17).
+
+**Por qué se eligió:** control total sobre el token sin acoplar la lógica al transporte. El JWT lleva `userId`, `tenantId` y `role`; el contexto tRPC lo verifica y fija el contexto de tenant (RLS) en cada request.
+**Ventaja:** sin dependencias muertas; una sola fuente de verdad (`TokenService`) reutilizable por jobs/CLI/webhooks en fases futuras.
+**Desventaja:** implementar login, refresh y revocación manualmente. MFA (TOTP) como mejora futura.
+
+### Tokens y sesión
+
+- **Access token** de vida corta (~15 min) y **refresh token** de vida larga con **rotación + revocación** (hash del refresh guardado en la tabla `RefreshToken`).
+- Ambos viajan en **cookies httpOnly** (nunca en JS): el adapter Express de tRPC v11 expone `ctx.res`, así que `auth.login`/`refresh`/`logout` setean y limpian las cookies. `SameSite=Lax`; `Secure` en producción (HTTPS).
+- **Rotación con detección de reuso:** cada `refresh` revoca el token presentado y emite uno nuevo. Si llega un refresh **ya revocado** o con hash que no coincide (señal de robo/replay), se **revoca toda la familia de sesión** del usuario y se audita `auth.refresh_reuse_detected`. `login`, `refresh`, `logout` y la detección de reuso se auditan dentro de la misma transacción `withTenant`.
+- **Auto-refresh transparente en el front:** un `TRPCLink` personalizado detecta `UNAUTHORIZED` en operaciones que no son `auth.*`, llama a `auth.refresh` una sola vez (deduplicado con una promesa compartida) y reintenta la operación original; si el refresh falla, purga el cache de sesión y redirige a `/login`. El entregable de sesión queda funcional end-to-end (la sesión no muere en silencio al expirar el access).
+- **Trade-off (documentado):** el access token no se revoca en logout — es el modelo estándar de JWT stateless, mitigado con TTL corto (≤ 15 min). Una denylist de access tokens es hardening de fase posterior (Fase 5/6).
+
+### Token structure
+
+```json
+{
+  "sub": "user-uuid",
+  "tenantId": "tenant-uuid",
+  "role": "OWNER | ADMIN | RECEPTIONIST",
+  "iat": 1234567890,
+  "exp": 1234567890
+}
+```
+
+> El valor de `role` es el del enum `UserRole` de Prisma, en **MAYÚSCULAS** (`OWNER`, `ADMIN`, `RECEPTIONIST`). Las etiquetas legibles (Dueño, Administrador, Recepción) se derivan en `@crm-gym/shared` (`ROLE_LABELS`).
+
+### Roles (fixed in MVP)
+
+| Role         | Permissions                                         |
+| ------------ | --------------------------------------------------- |
+| Owner        | Acceso total, configuración, correcciones auditadas |
+| Admin        | Igual que owner excepto configuración del tenant    |
+| Receptionist | Control de acceso, cobros, consulta de clientes     |
+
+---
+
+## 10. Job queue — pg-boss (PostgreSQL)
+
+Cola de trabajos que usa PostgreSQL como backend. Sin Redis.
+
+**Por qué se eligió:** jobs dentro de la misma transacción Prisma (atomicidad); cero infraestructura adicional; soporta cron, retries y dead-letter queues.
+**Ventaja:** un servicio menos que administrar; los backups de BD incluyen el estado de la cola.
+**Desventaja:** mantenido por una sola persona; agrega carga a PostgreSQL (negligible a esta escala).
+
+### Scheduled jobs
+
+| Job                         | Schedule               | Description                                      |
+| --------------------------- | ---------------------- | ------------------------------------------------ |
+| Membership expiration check | Diario 6:00 AM (Lima)  | Marca membresías vencidas y en período de gracia |
+| WhatsApp reminders          | Diario 8:00 AM (Lima)  | Envía recordatorios de vencimiento               |
+| Database backup             | Diario 00:00 AM (Lima) | pg_dump a Cloudflare R2                          |
+
+---
+
+## 11. WhatsApp integration — Meta Cloud API
+
+Conexión directa a la API oficial de WhatsApp de Meta, sin BSP intermediario.
+
+**Por qué se eligió:** sin costo de intermediario; solo se paga por conversación (~$0.03-0.05/conversación de utilidad en Perú, referencial).
+**Ventaja:** control total sobre templates y webhooks; sin límite artificial.
+**Desventaja:** configuración inicial manual (Business App, verificación, templates).
+
+### Message templates
+
+| Template             | Trigger                                   | Category |
+| -------------------- | ----------------------------------------- | -------- |
+| Welcome              | Registro de nuevo cliente                 | Utility  |
+| Payment confirmation | Pago registrado                           | Utility  |
+| Expiration reminder  | Membresía por vencer (días configurables) | Utility  |
+
+### Implementation pattern
+
+- Cada tenant almacena `phone_number_id` y `access_token` en su configuración.
+- `WhatsAppService` genérico: recibe tipo de mensaje, destinatario y parámetros.
+- pg-boss maneja retries en caso de fallo de la API.
+
+---
+
+## 12. SUNAT integration — OSE vía API REST
+
+Integración con operador OSE para boleta electrónica. Módulo activable por gym.
+
+**Por qué se eligió:** el OSE resuelve toda la complejidad de SUNAT (firma digital, envío, CDR). Solo se envía un JSON.
+**Ventaja:** costo predecible (~S/20-70/gym/mes, referencial); el gym no necesita certificado digital.
+**Desventaja:** dependencia del proveedor OSE.
+
+### Implementation pattern
+
+- Interface abstracta `InvoiceProvider` con métodos: `emitBoleta()`, `voidBoleta()`, `getStatus()`.
+- Implementación concreta inyectada vía NestJS DI (intercambiable por proveedor OSE).
+- Cada tenant que activa facturación almacena credenciales del OSE en su configuración.
+- pg-boss maneja retries en caso de fallo del OSE.
+
+---
+
+## 13. Report generation — ExcelJS + PDFKit
+
+Dos librerías especializadas: ExcelJS para `.xlsx` y PDFKit para PDF.
+
+**Por qué se eligió:** ligeras, sin dependencias externas (sin Chromium); generación en memoria (stream).
+**Ventaja:** ExcelJS soporta formato, estilos y fórmulas; PDFKit ofrece control total del layout.
+**Desventaja:** PDFKit requiere construir el layout manualmente.
+
+### Reports
+
+| Report        | Formats    | Key data                                          |
+| ------------- | ---------- | ------------------------------------------------- |
+| Revenue       | Excel, PDF | Ingresos por período, desglose por método de pago |
+| Clients       | Excel, PDF | Activos, vencidos, nuevos registros               |
+| Attendance    | Excel, PDF | Diaria/semanal/mensual, horas pico                |
+| Cash register | Excel, PDF | Apertura, ingresos, egresos, saldo de cierre      |
+| Inventory     | Excel, PDF | Niveles de stock, ventas, alertas de stock bajo   |
+
+---
+
+## 14. Infrastructure — Railway (São Paulo)
+
+PaaS que despliega desde Git. PostgreSQL managed incluido. Región São Paulo (~30-50ms latencia a Lima).
+
+**Por qué se eligió:** deploy con `git push`; sin configurar servidores ni networking; pricing por uso real.
+**Ventaja:** ideal para un solo developer; escala automáticamente; logs, métricas y rollbacks incluidos.
+**Desventaja:** menos control que AWS; a +100 gyms con tráfico alto puede ser más caro que un VPS. Migración factible porque la app corre en Docker estándar.
+
+### Environments
+
+| Environment | Branch    | Purpose                |
+| ----------- | --------- | ---------------------- |
+| Production  | `main`    | Sistema en vivo        |
+| Staging     | `develop` | Pruebas pre-producción |
+
+---
+
+## 15. Deployment — Docker + GitHub Actions CI/CD
+
+Dockerfile para empaquetar la app. GitHub Actions para CI/CD automático.
+
+**Por qué se eligió:** reproducibilidad total; tests y lint automáticos antes del deploy; contenedor portátil.
+**Ventaja:** si un test falla, el deploy no ocurre; migración a cualquier cloud en minutos.
+**Desventaja:** setup inicial ~1-2 horas (Dockerfile + workflow).
+
+### CI/CD pipeline
+
+1. `git push` a `develop` o `main`.
+2. GitHub Actions: install → lint → test → build Docker image.
+3. Si todo pasa: Railway auto-deploys desde la rama.
+
+---
+
+## 16. Backups — Railway managed + pg_dump → Cloudflare R2
+
+Doble capa de respaldo independiente.
+
+**Por qué se eligió:** para un SaaS con datos de terceros, una sola capa no es suficiente.
+**Ventaja:** Railway para recuperación day-to-day; R2 como red de seguridad independiente (egress gratuito).
+**Desventaja:** configurar bucket y credenciales.
+
+### Backup strategy
+
+| Layer         | Type                        | Retention             | Recovery                                   |
+| ------------- | --------------------------- | --------------------- | ------------------------------------------ |
+| Railway       | Point-in-time recovery      | Según plan de Railway | Minutos (automatizado)                     |
+| Cloudflare R2 | pg_dump diario (comprimido) | 30 días               | Restauración manual a cualquier PostgreSQL |
+
+---
+
+## 17. Security
+
+Stack de seguridad por capas integrado en NestJS.
+
+| Layer            | Tool                                                        | Purpose                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP headers     | Helmet                                                      | CSP, HSTS, X-Frame-Options                                                                                                                                                                                                                                                                                                                                                                                      |
+| Rate limiting    | @nestjs/throttler (rutas Nest) + rate-limit en la capa tRPC | Límite **estricto** por IP en mutaciones públicas (`login`/`refresh`/`logout`) **y** un límite **baseline** por IP en todo `/trpc` (cubre futuras mutaciones), ya que `/trpc` se monta como middleware Express. La IP real se deriva con `trust proxy` (`TRUST_PROXY`: 0 en local, 1 tras el proxy de Railway) para que el bucket no colapse detrás del proxy. Store en memoria (Fase 0) → distribuido (Fase 5) |
+| Passwords        | bcrypt                                                      | Hash de contraseñas (argon2 como upgrade futuro)                                                                                                                                                                                                                                                                                                                                                                |
+| CORS             | NestJS CORS                                                 | Estricto, solo dominio del frontend                                                                                                                                                                                                                                                                                                                                                                             |
+| Input validation | Zod                                                         | Validación de schema en cada procedimiento tRPC                                                                                                                                                                                                                                                                                                                                                                 |
+| AuthN / AuthZ    | Procedimientos base tRPC + matriz RBAC                      | Sesión y rol/permiso en cada operación (401/403)                                                                                                                                                                                                                                                                                                                                                                |
+| Transport        | HTTPS                                                       | Forzado por Railway (SSL automático)                                                                                                                                                                                                                                                                                                                                                                            |
+| Data isolation   | PostgreSQL RLS                                              | Filtrado de filas por tenant                                                                                                                                                                                                                                                                                                                                                                                    |
+| Audit trail      | `AuditService` (actor desde el contexto)                    | Registra quién hizo qué, cuándo, para cuál tenant. Se escribe en la **misma transacción** que la operación auditada (Unit of Work): atómico, sin huecos ni estado fantasma                                                                                                                                                                                                                                      |
+
+### Autorización — matriz RBAC central + default-deny
+
+Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca por `t.procedure` crudo (salvo los `publicProcedure` explícitos: login/refresh/logout):
+
+| Procedimiento             | Exige                            | Falla con                |
+| ------------------------- | -------------------------------- | ------------------------ |
+| `publicProcedure`         | nada                             | —                        |
+| `protectedProcedure`      | sesión válida (cookie de access) | `UNAUTHORIZED` → **401** |
+| `actionProcedure(action)` | permiso del rol según la matriz  | `FORBIDDEN` → **403**    |
+
+- La **matriz RBAC** (`common/authz/permissions.ts`) es la única fuente de verdad `rol → acciones`, con regla **default-deny** (lo no permitido explícitamente se niega).
+- tRPC mapea el código de `TRPCError` al status HTTP automáticamente; el `errorFormatter` central expone `code` + `message` (+ errores Zod) sin stacktraces.
+- **RLS es el backstop a nivel de datos** (aislamiento por tenant), independiente del chequeo de permisos.
+- **Frontend:** los guards `beforeLoad` de TanStack Router replican el chequeo (redirigen ante 401 y ocultan/bloquean pantallas por rol, incluso por URL directa). El servidor siempre revalida: el guard del front es solo UX.
+
+### OWASP top 10 coverage
+
+| Vulnerability             | Mitigation                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Injection                 | Prisma parameterized queries + Zod input validation                                                                                                            |
+| Broken auth               | JWT con expiración corta + refresh tokens + bcrypt                                                                                                             |
+| Sensitive data exposure   | HTTPS forzado; sin datos de salud almacenados                                                                                                                  |
+| Broken access control     | RLS + RBAC central (matriz rol→acciones, default-deny) → 401/403                                                                                               |
+| Security misconfiguration | Helmet + CORS estricto                                                                                                                                         |
+| XSS                       | Zod input sanitization + React auto-escaping                                                                                                                   |
+| CSRF                      | Cookies `SameSite=Lax` + CORS estricto (origen único con credenciales). Suficiente en Fase 0; token CSRF explícito (double-submit / header) → hardening Fase 6 |
+
+---
+
+## 18. Preparado para el futuro
+
+El diseño técnico soporta las funcionalidades marcadas como "fase futura" en el documento de producto:
+
+| Feature           | How the architecture supports it                                                     |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| Multisede         | `tenant_id` extensible con `location_id`; estructura modular permite módulo Location |
+| Portal del socio  | El backend tRPC sirve tanto la SPA admin como una futura app del socio               |
+| Otros rubros      | Activación de módulos por tenant; módulo Platform maneja la configuración            |
+| Multimoneda       | Schema Prisma soporta campo de moneda; capa de localización                          |
+| MFA               | Estrategia TOTP sobre el `TokenService` propio (sin Passport)                        |
+| Cloudflare WAF    | Se agrega como reverse proxy sin cambios de código                                   |
+| API para terceros | Se agrega capa de controllers REST junto a tRPC                                      |

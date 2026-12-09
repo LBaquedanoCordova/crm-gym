@@ -1,0 +1,35 @@
+name: Setup workspace
+description: >-
+  Prepara el entorno del monorepo: pnpm (versión tomada de package.json#packageManager),
+  Node con caché del store de pnpm, e instalación con lockfile congelado. Opcionalmente
+  genera el Prisma Client (necesario para typecheck y tests del API).
+
+inputs:
+  node-version:
+    description: Versión de Node.js a instalar.
+    required: false
+    default: '22'
+  prisma-generate:
+    description: Si es 'true', genera el Prisma Client del API.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # pnpm primero: setup-node (cache: pnpm) necesita pnpm ya disponible.
+    # Sin 'version', action-setup usa package.json#packageManager (pnpm@11.9.0).
+    - uses: pnpm/action-setup@v4
+
+    - uses: actions/setup-node@v5
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: pnpm
+
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+
+    # El cliente Prisma se genera para que typecheck/tests del API resuelvan los tipos.
+    - if: ${{ inputs.prisma-generate == 'true' }}
+      run: pnpm --filter @crm-gym/api db:generate
+      shell: bash

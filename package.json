@@ -1,0 +1,36 @@
+{
+  "name": "crm-gym",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CRM multinegocio para gimnasios en Perú — monorepo (API NestJS + Web React).",
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm build:shared && pnpm --parallel -r --filter \"./apps/*\" dev",
+    "build": "pnpm -r build",
+    "build:shared": "pnpm --filter @crm-gym/shared build",
+    "typecheck": "pnpm build:shared && pnpm -r --filter \"./apps/*\" typecheck",
+    "test": "pnpm build:shared && pnpm -r --filter \"./apps/*\" test",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "pnpm --filter @crm-gym/api db:generate",
+    "db:migrate": "pnpm --filter @crm-gym/api db:migrate",
+    "db:seed": "pnpm --filter @crm-gym/api db:seed",
+    "db:studio": "pnpm --filter @crm-gym/api db:studio"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.0.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

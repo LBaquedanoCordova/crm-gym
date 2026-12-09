@@ -1,0 +1,174 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+# Mínimo privilegio por defecto (se eleva por job solo si hace falta).
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+
+# Un push nuevo sobre la misma ref cancela la corrida anterior (ahorra minutos).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---- Checks rápidos (sin BD), en paralelo: feedback inmediato ----
+  format:
+    name: Prettier
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: pnpm format:check
+
+  lint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: pnpm lint
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          prisma-generate: 'true'
+      - run: pnpm typecheck
+
+  unit:
+    name: Unit tests + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          prisma-generate: 'true'
+      - run: pnpm test
+      - run: pnpm build
+
+  # ---- Integración: aislamiento multi-tenant por RLS + auth, contra Postgres real ----
+  integration:
+    name: Integration (RLS + auth)
+    runs-on: ubuntu-latest
+    needs: [typecheck] # fail-fast: no levanta BD si el código no compila
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: crm_owner
+          POSTGRES_PASSWORD: owner_password
+          POSTGRES_DB: crm_gym
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U crm_owner -d crm_gym"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://app_user:app_password@localhost:5432/crm_gym?schema=public
+      DATABASE_MIGRATION_URL: postgresql://crm_owner:owner_password@localhost:5432/crm_gym?schema=public
+      # Valores de PRUEBA para la BD efímera de CI (no son secretos de producción):
+      # el AppConfigModule que arrancan los tests de auth los exige (>=32 chars).
+      JWT_ACCESS_SECRET: ci-access-secret-0123456789abcdef0123456789
+      JWT_REFRESH_SECRET: ci-refresh-secret-0123456789abcdef0123456789
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          prisma-generate: 'true'
+      # El paquete compartido debe estar compilado para que el API lo resuelva.
+      - run: pnpm --filter @crm-gym/shared build
+      # Crea el rol de aplicación (sujeto a RLS) antes de migrar.
+      - name: Create app_user role
+        run: pnpm --filter @crm-gym/api exec prisma db execute --url "$DATABASE_MIGRATION_URL" --file ../../docker/postgres/ci/01-create-app-role.sql
+      # Aplica migraciones (incluye políticas RLS y GRANTs a app_user).
+      - run: pnpm --filter @crm-gym/api db:migrate
+      - run: pnpm --filter @crm-gym/api test:int
+
+  # ---- Imágenes Docker (sin push; el deploy es Fase 5), con caché de capas GHA ----
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck, unit] # fail-fast: no construye si lo básico falla
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: false
+          tags: crm-gym-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+      - name: Build Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: false
+          tags: crm-gym-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+  # ---- Seguridad de dependencias ----
+  # Modelo: gate por DIFF + SCOPE (no escaneo de estado absoluto). El corte de
+  # merges lo hace `dependency-review` sobre las dependencias que el PR AÑADE,
+  # limitado al scope `runtime` (la superficie de ataque del servicio desplegado).
+  # El tooling de build/dev (p. ej. el CLI de Prisma) queda fuera por scope, sin
+  # denylist. El mantenimiento continuo lo cubre Dependabot (ver .github/dependabot.yml).
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # para que dependency-review comente el resumen en el PR
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Gate diff-based: corta un PR que INTRODUZCA una dependencia de runtime
+      # vulnerable (high+). `fail-on-scopes: runtime` deja fuera el tooling de
+      # build/dev, que no es superficie de ataque del servicio. Requiere Dependency
+      # Graph habilitado en el repo. Solo aplica en PRs (compara base...head).
+      - name: Dependency review
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime
+          comment-summary-in-pr: on-failure
+          # Aceptación de riesgo TRANSITORIA (solo para fusionar el PR bootstrap de
+          # Fase 0, que introduce todo el árbol de dependencias de golpe): 2 advisories
+          # 'high' del cargador de config del CLI de Prisma (@prisma/config → effect
+          # ReDoS, deepmerge-ts). GitHub las clasifica como runtime, pero no son
+          # alcanzables por el servicio (solo parsing de config en migrate/generate) y
+          # no tienen fix upstream (effect sigue pineado incluso en Prisma 7).
+          # RETIRAR tras el merge (ya quedan de baseline y no reaparecen en el diff);
+          # o antes si Prisma actualiza effect≥3.22.1 (Dependabot lo avisará).
+          allow-ghsas: GHSA-7589-6fvf-x4pw, GHSA-ggr8-5vv4-36mx
+      # Auditoría del árbol completo (incluye dev tooling): visibilidad, NO gatea.
+      # El corte real de merges lo hace el diff-review de arriba.
+      - name: pnpm audit (informativo)
+        run: pnpm audit --audit-level=high || true
