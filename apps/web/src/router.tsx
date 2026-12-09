@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router';
 import { TEAM_MANAGER_ROLES } from '@crm-gym/shared';
 import type { RouterContext } from '@/features/auth/auth-types';
+import { queryClient } from '@/lib/query-client';
 import { readAuthState } from '@/features/auth/use-auth';
 import { LoginPage } from '@/features/auth/login-page';
 import { AppShell } from '@/features/shell/app-shell';
@@ -92,13 +93,12 @@ const routeTree = rootRoute.addChildren([
   authedRoute.addChildren([homeRoute, teamRoute]),
 ]);
 
-// El `queryClient` real se inyecta en runtime vía `<RouterProvider context>`
-// (se crea en `app.tsx`). Patrón oficial de TanStack Router + React Query.
-const defaultContext = { queryClient: undefined! } as RouterContext;
-
+// El `queryClient` singleton (ver `@/lib/query-client`) es el contexto base del
+// router: los `beforeLoad` lo tienen disponible desde el primer load, sin inyección
+// tardía. Patrón oficial de TanStack Router + React Query.
 export const router = createRouter({
   routeTree,
-  context: defaultContext,
+  context: { queryClient },
   defaultPreload: 'intent',
   defaultNotFoundComponent: NotFound,
   defaultErrorComponent: ({ error }) => <RouteError error={error} />,

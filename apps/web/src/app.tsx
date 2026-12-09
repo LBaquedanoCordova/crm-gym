@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { createTRPCClient, httpBatchLink } from '@trpc/client';
 import superjson from 'superjson';
 import type { AppRouter } from '@crm-gym/api';
 import { trpc } from '@/lib/trpc';
+import { queryClient } from '@/lib/query-client';
 import { createRefreshLink } from '@/lib/refresh-link';
 import { router } from '@/router';
 import { useAuthState, whoamiQueryKey } from '@/features/auth/use-auth';
@@ -20,7 +21,7 @@ const fetchWithCredentials: typeof fetch = (url, options) =>
  * (así los guards ya leen un cache poblado) y le inyecta el `queryClient` como
  * contexto: los `beforeLoad` derivan la sesión del cache, sin carreras.
  */
-function InnerApp({ queryClient }: { queryClient: QueryClient }) {
+function InnerApp() {
   const auth = useAuthState();
 
   if (auth.status === 'pending') {
@@ -35,13 +36,10 @@ function InnerApp({ queryClient }: { queryClient: QueryClient }) {
     );
   }
 
-  return <RouterProvider router={router} context={{ queryClient }} />;
+  return <RouterProvider router={router} />;
 }
 
 export function App() {
-  const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-  );
   const [trpcClient] = useState(() => {
     // Cliente aparte (solo HTTP) para llamar auth.refresh sin reentrar en el link
     // de refresh (evita recursión) y sin depender del cliente aún en construcción.
@@ -68,7 +66,7 @@ export function App() {
   return (
     <trpc.Provider client={trpcClient} queryClient={queryClient}>
       <QueryClientProvider client={queryClient}>
-        <InnerApp queryClient={queryClient} />
+        <InnerApp />
       </QueryClientProvider>
     </trpc.Provider>
   );
