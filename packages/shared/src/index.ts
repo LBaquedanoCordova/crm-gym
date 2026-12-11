@@ -15,6 +15,7 @@ export * from './domain/membership.js';
 export * from './authz/permissions.js';
 
 // Contratos por módulo (Fase 1)
+export * from './audit/audit.schema.js';
 export * from './clients/client.schema.js';
 export * from './memberships/plan.schema.js';
 export * from './memberships/membership.schema.js';

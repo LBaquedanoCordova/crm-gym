@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
+import { ClientsModule } from '../clients/clients.module.js';
+import { MembershipsModule } from '../memberships/memberships.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { TrpcRouter } from './trpc.router.js';
 
 @Module({
-  imports: [AuthModule, UsersModule],
+  // AuditModule es @Global (aporta AuditRouter), por eso no se importa aquí.
+  imports: [AuthModule, UsersModule, ClientsModule, MembershipsModule],
   providers: [TrpcRouter],
   exports: [TrpcRouter],
 })

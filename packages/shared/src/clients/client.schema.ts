@@ -45,7 +45,7 @@ export const createClientSchema = baseClient.superRefine(enforceDni);
 export type CreateClientInput = z.infer<typeof createClientSchema>;
 
 export const updateClientSchema = baseClient
-  .extend({ isActive: z.boolean().optional() })
+  .extend({ id: z.string().uuid(), isActive: z.boolean().optional() })
   .superRefine(enforceDni);
 export type UpdateClientInput = z.infer<typeof updateClientSchema>;
 
