@@ -138,6 +138,19 @@ React puro con Vite como bundler. Sin framework encima (no SSR).
 | Recharts              | Dashboard charts                             |
 | React Hook Form + Zod | Form management with validation              |
 | @trpc/react-query     | tRPC client with React Query caching         |
+| Radix UI + sonner     | Primitivas accesibles (dialog, select, …) y toasts |
+| qrcode.react          | Render del QR del código de acceso del cliente     |
+
+> Las primitivas `shadcn/ui` se mantienen **a mano** en `apps/web/src/components/ui/` (no hay CLI en el monorepo). `TanStack Table` se usa vía un wrapper `DataTable` propio (headless → render accesible controlado). `@tanstack/react-table` fijado a **v8** (la v9 es alpha con API distinta).
+
+### Design system (Fase 1)
+
+Paleta de marca basada en **TailAdmin** (referencia elegida para el proyecto): primario azul, superficies **navy** en modo oscuro + variante clara, y colores semánticos (`success`/`warning`/`danger`/`info`). Patrón **Tailwind v4 CSS-first** (sin archivo de config): tokens crudos en `:root`/`.dark` dentro de `apps/web/src/styles.css`, mapeados a utilidades con `@theme inline` → `--color-*`. Así **todas las pantallas comparten un único sistema visual** en lugar de estilos ad-hoc por pantalla.
+
+- **Modo claro/oscuro:** clase `.dark` en `<html>`, estado en `ThemeProvider` (contexto separado del de sesión para acotar re-renders), persistido en `localStorage` y aplicado antes del primer render (sin parpadeo).
+- **Tipografía:** Inter Variable (`@fontsource-variable/inter`).
+- **Layout:** sidebar navy + header (estilo TailAdmin), navegación gateada por rol vía `can()`, responsive (drawer en móvil).
+- **Feedback:** toasts (`sonner`) en las mutaciones; estados de carga con `Skeleton`; accesibilidad con primitivas Radix (focus-trap, roles ARIA) y tablas semánticas (`caption`, `th scope`).
 
 ---
 
@@ -336,7 +349,7 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 | `protectedProcedure`      | sesión válida (cookie de access) | `UNAUTHORIZED` → **401** |
 | `actionProcedure(action)` | permiso del rol según la matriz  | `FORBIDDEN` → **403**    |
 
-- La **matriz RBAC** (`common/authz/permissions.ts`) es la única fuente de verdad `rol → acciones`, con regla **default-deny** (lo no permitido explícitamente se niega).
+- La **matriz RBAC** vive en `packages/shared` (`authz/permissions.ts`) como única fuente de verdad `rol → acciones`, con regla **default-deny** (lo no permitido explícitamente se niega). `apps/api/src/common/authz/permissions.ts` la re-exporta; el **frontend** la consume vía `can(role, action)` para guards de ruta y visibilidad de UI, sin duplicar reglas (Fase 1).
 - tRPC mapea el código de `TRPCError` al status HTTP automáticamente; el `errorFormatter` central expone `code` + `message` (+ errores Zod) sin stacktraces.
 - **RLS es el backstop a nivel de datos** (aislamiento por tenant), independiente del chequeo de permisos.
 - **Frontend:** los guards `beforeLoad` de TanStack Router replican el chequeo (redirigen ante 401 y ocultan/bloquean pantallas por rol, incluso por URL directa). El servidor siempre revalida: el guard del front es solo UX.

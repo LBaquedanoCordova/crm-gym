@@ -105,7 +105,7 @@
 
 ---
 
-### Fase 1: Clients + Memberships + Users
+### Fase 1: Clients + Memberships + Users — ✅ Completa
 
 **Alcance:**
 
@@ -158,6 +158,17 @@
 - El período de gracia marca "por vencer" (día de gracia) y "vencido/moroso" (pasado el día).
 - Los permisos por rol funcionan (recepción no aplica descuentos ni corrige pagos).
 - El audit log registra quién hizo qué y cuándo.
+
+**Refinamientos aplicados al cierre:**
+
+- **Matriz RBAC movida a `packages/shared`** (`authz/permissions.ts`): una sola fuente de verdad `can(role, action)` consumida por el backend (`actionProcedure`) y por el frontend (guards de ruta y visibilidad de UI). `apps/api` la re-exporta.
+- **Dinero en `Decimal(10,2)`** (soles) en BD; se expone como `number` en los mappers de vista (evita problemas de serialización de `Decimal` con superjson).
+- **Estado de membresía derivado en lectura** (`ACTIVE/UPCOMING/GRACE/EXPIRED/FROZEN/CANCELLED`), no almacenado: en Fase 1 no hay job programado (el job diario 6AM es Fase 3); las listas de "por vencer" y "vencido/moroso" se calculan al consultar. Umbral "por vencer" por defecto: 7 días (`UPCOMING_EXPIRATION_DAYS`, configurable por negocio en fase futura).
+- **"Una sola membresía activa por cliente"** reforzada en dos capas: validación en el servicio (dentro de `withTenant`) **e** índice único parcial en BD (`one_active_membership` sobre `status IN ('ACTIVE','FROZEN')`).
+- **Congelamiento** modelado como extensión inmediata del vencimiento + registro histórico (`MembershipFreeze`), coherente con "extiende el vencimiento".
+- **QR del cliente** vía un `accessCode` estable (UUID) generado al crear; el frontend renderiza el QR con `qrcode.react`.
+- **Design system** del frontend definido y documentado (paleta estilo TailAdmin, modo claro/oscuro, tipografía Inter); ver `docs/arquitectura-tecnica.md` §8.
+- **Fechas** almacenadas como `@db.Date`; la lógica de negocio calcula a granularidad de día y usa la hora de Lima (UTC-5) para "hoy".
 
 ---
 
