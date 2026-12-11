@@ -8,6 +8,7 @@ import { trpc } from '@/lib/trpc';
 import { queryClient } from '@/lib/query-client';
 import { createRefreshLink } from '@/lib/refresh-link';
 import { router } from '@/router';
+import { Toaster } from '@/components/ui/toaster';
 import { useAuthState, whoamiQueryKey } from '@/features/auth/use-auth';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/trpc';
@@ -36,7 +37,12 @@ function InnerApp() {
     );
   }
 
-  return <RouterProvider router={router} />;
+  return (
+    <>
+      <RouterProvider router={router} />
+      <Toaster />
+    </>
+  );
 }
 
 export function App() {
