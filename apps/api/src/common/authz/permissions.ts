@@ -1,23 +1,8 @@
-import { UserRole } from '../../prisma/client.js';
-
 /**
- * Matriz RBAC central (única fuente de verdad). Cada procedimiento tRPC declara
- * la acción que exige; `can()` decide. Default-deny: lo que no está listado,
- * se niega. Migrable a "permisos configurables por negocio" (fase futura) sin
- * reescribir los procedimientos.
- *
- * Las acciones crecen por fase. Fase 0 cubre la gestión de usuarios internos.
+ * Matriz RBAC central. La fuente de verdad vive ahora en `@crm-gym/shared`
+ * (`authz/permissions`), para que el frontend reutilice `can()` en sus guards
+ * sin duplicar la matriz. Este módulo la re-exporta para el backend; el valor de
+ * rol de Prisma (`UserRole`) es estructuralmente idéntico a `Role` de shared.
  */
-export const ACTIONS = ['user:read', 'user:create', 'user:update', 'user:delete'] as const;
-
-export type Action = (typeof ACTIONS)[number];
-
-const ROLE_ACTIONS: Record<UserRole, ReadonlySet<Action>> = {
-  OWNER: new Set<Action>(['user:read', 'user:create', 'user:update', 'user:delete']),
-  ADMIN: new Set<Action>(['user:read', 'user:create', 'user:update']),
-  RECEPTIONIST: new Set<Action>([]),
-};
-
-export function can(role: UserRole, action: Action): boolean {
-  return ROLE_ACTIONS[role].has(action);
-}
+export { ACTIONS, can, isAction } from '@crm-gym/shared';
+export type { Action } from '@crm-gym/shared';
