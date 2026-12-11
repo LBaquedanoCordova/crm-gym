@@ -31,6 +31,36 @@ enum UserRole {
   RECEPTIONIST
 }
 
+/// Tipo de documento de identidad (Perú): DNI, Carné de Extranjería, Pasaporte.
+enum DocumentType {
+  DNI
+  CE
+  PASSPORT
+}
+
+/// Tipo de plan: por tiempo (mensual/trimestral/…) o pase diario (walk-in).
+enum MembershipPlanKind {
+  TIME_BASED
+  DAILY_PASS
+}
+
+/// Estado almacenado de la membresía. "Por vencer" y "en gracia" son estados
+/// DERIVADOS de las fechas al leer (no se almacenan); el job que transiciona a
+/// EXPIRED llega en Fase 3.
+enum MembershipStatus {
+  ACTIVE
+  FROZEN
+  EXPIRED
+  CANCELLED
+}
+
+/// Tipo de descuento/promoción aplicable a una membresía (solo owner/admin).
+enum DiscountType {
+  REFERRAL
+  CORPORATE
+  STUDENT
+}
+
 /// Gimnasio-cliente del CRM. Tabla de registro (sin RLS): el slug se resuelve
 /// antes de autenticar. Las escrituras ocurren vía rol owner (seed / onboarding).
 model Tenant {
@@ -40,9 +70,13 @@ model Tenant {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users         User[]
-  refreshTokens RefreshToken[]
-  auditLogs     AuditLog[]
+  users             User[]
+  refreshTokens     RefreshToken[]
+  auditLogs         AuditLog[]
+  clients           Client[]
+  membershipPlans   MembershipPlan[]
+  memberships       Membership[]
+  membershipFreezes MembershipFreeze[]
 
   @@map("tenants")
 }
@@ -60,9 +94,11 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  refreshTokens RefreshToken[]
-  auditLogs     AuditLog[]
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  refreshTokens      RefreshToken[]
+  auditLogs          AuditLog[]
+  createdMemberships Membership[]       @relation("MembershipCreatedBy")
+  createdFreezes     MembershipFreeze[] @relation("FreezeCreatedBy")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -105,4 +141,106 @@ model AuditLog {
   @@index([tenantId])
   @@index([tenantId, createdAt])
   @@map("audit_logs")
+}
+
+/// Socio del gimnasio (cliente final). Tenant-scoped (RLS). `accessCode` es un
+/// token estable por cliente usado para generar su código QR (el lector de
+/// acceso llega en Fase 2; en Fase 1 solo se genera y muestra el QR).
+model Client {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  firstName      String       @map("first_name")
+  lastName       String       @map("last_name")
+  documentType   DocumentType @map("document_type")
+  documentNumber String       @map("document_number")
+  phone          String?
+  email          String?
+  birthDate      DateTime?    @map("birth_date") @db.Date
+  accessCode     String       @map("access_code")
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+
+  @@unique([tenantId, documentType, documentNumber])
+  @@unique([tenantId, accessCode])
+  @@index([tenantId])
+  @@index([tenantId, lastName])
+  @@index([tenantId, documentNumber])
+  @@map("clients")
+}
+
+/// Catálogo de planes de membresía, configurable por cada negocio (tenant).
+/// Precio en soles (S/). Tenant-scoped (RLS).
+model MembershipPlan {
+  id           String             @id @default(uuid()) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  name         String
+  kind         MembershipPlanKind @default(TIME_BASED)
+  durationDays Int                @map("duration_days")
+  price        Decimal            @db.Decimal(10, 2)
+  isActive     Boolean            @default(true) @map("is_active")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("membership_plans")
+}
+
+/// Membresía asignada a un cliente. Regla de negocio: una sola activa por cliente
+/// (ACTIVE/FROZEN), reforzada por índice único parcial (ver migración RLS) además
+/// del servicio. Tenant-scoped (RLS).
+model Membership {
+  id              String           @id @default(uuid()) @db.Uuid
+  tenantId        String           @map("tenant_id") @db.Uuid
+  clientId        String           @map("client_id") @db.Uuid
+  planId          String           @map("plan_id") @db.Uuid
+  startDate       DateTime         @map("start_date") @db.Date
+  endDate         DateTime         @map("end_date") @db.Date
+  status          MembershipStatus @default(ACTIVE)
+  priceAgreed     Decimal          @map("price_agreed") @db.Decimal(10, 2)
+  discountType    DiscountType?    @map("discount_type")
+  discountPercent Decimal?         @map("discount_percent") @db.Decimal(5, 2)
+  frozenDaysUsed  Int              @default(0) @map("frozen_days_used")
+  createdById     String?          @map("created_by_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  plan      MembershipPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  createdBy User?              @relation("MembershipCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  freezes   MembershipFreeze[]
+
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, status, endDate])
+  @@map("memberships")
+}
+
+/// Registro histórico de cada congelamiento aplicado a una membresía (máx. 7 días
+/// por período; extiende el vencimiento). Tenant-scoped (RLS).
+model MembershipFreeze {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  membershipId    String   @map("membership_id") @db.Uuid
+  days            Int
+  previousEndDate DateTime @map("previous_end_date") @db.Date
+  newEndDate      DateTime @map("new_end_date") @db.Date
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  createdBy  User?      @relation("FreezeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, membershipId])
+  @@map("membership_freezes")
 }
