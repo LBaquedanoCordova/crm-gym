@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { documentTypeLabel } from '@crm-gym/shared';
 import { Plus, Search } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/input';
@@ -22,12 +23,15 @@ export function ClientsListPage() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
+  const [includeInactive, setIncludeInactive] = useState(false);
   const debouncedQuery = useDebounce(query, 300);
+  const canSeeInactive = can('client:delete');
 
   const { data, isLoading, isError, error } = trpc.clients.list.useQuery({
     query: debouncedQuery || undefined,
     page,
     pageSize: 20,
+    includeInactive: canSeeInactive && includeInactive,
   });
 
   const columns = useMemo<ColumnDef<ClientListItem, unknown>[]>(
@@ -36,7 +40,12 @@ export function ClientsListPage() {
         id: 'name',
         header: 'Cliente',
         accessorFn: (row) => `${row.lastName}, ${row.firstName}`,
-        cell: (info) => <span className="font-medium">{String(info.getValue())}</span>,
+        cell: ({ row, getValue }) => (
+          <span className="flex items-center gap-2">
+            <span className="font-medium">{String(getValue())}</span>
+            {!row.original.isActive && <Badge variant="muted">Inactivo</Badge>}
+          </span>
+        ),
       },
       {
         id: 'document',
@@ -79,21 +88,37 @@ export function ClientsListPage() {
         }
       />
 
-      <div className="mb-4 relative max-w-sm">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted-foreground)]"
-          aria-hidden
-        />
-        <Input
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setPage(1);
-          }}
-          placeholder="Buscar por nombre o documento…"
-          aria-label="Buscar clientes"
-          className="pl-9"
-        />
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full max-w-sm">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted-foreground)]"
+            aria-hidden
+          />
+          <Input
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPage(1);
+            }}
+            placeholder="Buscar por nombre o documento…"
+            aria-label="Buscar clientes"
+            className="pl-9"
+          />
+        </div>
+        {canSeeInactive && (
+          <label className="flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+            <input
+              type="checkbox"
+              checked={includeInactive}
+              onChange={(event) => {
+                setIncludeInactive(event.target.checked);
+                setPage(1);
+              }}
+              className="h-4 w-4 rounded border-[var(--color-input)]"
+            />
+            Mostrar inactivos
+          </label>
+        )}
       </div>
 
       {isError ? (

@@ -54,6 +54,8 @@ export const clientSearchSchema = z.object({
   query: z.string().trim().max(80).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(20),
+  /** Incluir clientes desactivados (soft-deleted). Por defecto se ocultan. */
+  includeInactive: z.boolean().default(false),
 });
 export type ClientSearchInput = z.infer<typeof clientSearchSchema>;
 
