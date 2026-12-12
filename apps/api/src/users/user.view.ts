@@ -9,6 +9,7 @@ export interface PublicUser {
   lastName: string;
   role: UserRole;
   isActive: boolean;
+  createdAt: Date;
 }
 
 export function toPublicUser(user: User): PublicUser {
@@ -20,5 +21,6 @@ export function toPublicUser(user: User): PublicUser {
     lastName: user.lastName,
     role: user.role,
     isActive: user.isActive,
+    createdAt: user.createdAt,
   };
 }

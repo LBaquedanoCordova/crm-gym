@@ -1,7 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '@/app';
+import { ThemeProvider } from '@/features/theme/theme-provider';
+import { applyTheme, getInitialTheme } from '@/lib/theme';
 import '@/styles.css';
+
+// Aplica el tema antes del primer render para evitar parpadeo (FOUC).
+applyTheme(getInitialTheme());
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -10,6 +15,8 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <ThemeProvider>
+      <App />
+    </ThemeProvider>
   </StrictMode>,
 );

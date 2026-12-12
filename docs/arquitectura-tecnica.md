@@ -106,6 +106,12 @@ En un monorepo ESM puro se adopta el nuevo generador **`prisma-client`** (ESM-fi
 
 El adapter **no cambia las semánticas de RLS**: la extensión de RLS sigue abriendo una transacción interactiva por operación y fijando el GUC LOCAL (`set_config('app.current_tenant', …, true)`), de modo que la conexión del pool vuelve limpia tras el COMMIT y el aislamiento por tenant se mantiene fail-closed (ver §3). El rol de conexión sigue siendo `app_user` (no-owner) en runtime y owner en migración/seed.
 
+### Configuración de Prisma y carga de entorno
+
+La configuración de Prisma vive en `apps/api/prisma.config.ts` (`@prisma/config`, el camino por defecto en Prisma 7; `package.json#prisma` queda deprecado). Allí se declara el `schema` y el comando de `seed`. Además, el archivo **carga explícitamente el `.env` del monorepo** (`process.loadEnvFile` sobre la raíz, protegido por existencia): la CLI de Prisma corre con `cwd = apps/api` y no sube al root a buscarlo, mientras que el runtime NestJS sí lo hace vía `ConfigModule`. El guard por existencia hace que en Docker (donde las variables las inyecta `docker-compose` y no hay `.env`) sea un no-op. Esto permite correr `pnpm db:migrate` / `pnpm db:seed` desde el host sin fijar variables a mano.
+
+**Desarrollo local — modo híbrido (opcional):** además del stack completo en `docker-compose`, el entorno admite un modo híbrido en el que **solo Postgres** corre en Docker (`docker compose up -d postgres`) y la API y el Web se ejecutan en el host con `pnpm dev`. Útil cuando el `pnpm install` del build de las imágenes es poco fiable por la red; las URLs de `.env` (`localhost:5432`) sirven para ambos modos.
+
 ---
 
 ## 7. API — tRPC
@@ -130,14 +136,27 @@ React puro con Vite como bundler. Sin framework encima (no SSR).
 
 ### Key libraries
 
-| Library               | Purpose                                      |
-| --------------------- | -------------------------------------------- |
-| shadcn/ui + Radix     | Component library (accessible, customizable) |
-| TanStack Table        | Data tables (clients, payments, attendance)  |
-| TanStack Router       | Client-side routing                          |
-| Recharts              | Dashboard charts                             |
-| React Hook Form + Zod | Form management with validation              |
-| @trpc/react-query     | tRPC client with React Query caching         |
+| Library               | Purpose                                            |
+| --------------------- | -------------------------------------------------- |
+| shadcn/ui + Radix     | Component library (accessible, customizable)       |
+| TanStack Table        | Data tables (clients, payments, attendance)        |
+| TanStack Router       | Client-side routing                                |
+| Recharts              | Dashboard charts                                   |
+| React Hook Form + Zod | Form management with validation                    |
+| @trpc/react-query     | tRPC client with React Query caching               |
+| Radix UI + sonner     | Primitivas accesibles (dialog, select, …) y toasts |
+| qrcode.react          | Render del QR del código de acceso del cliente     |
+
+> Las primitivas `shadcn/ui` se mantienen **a mano** en `apps/web/src/components/ui/` (no hay CLI en el monorepo). `TanStack Table` se usa vía un wrapper `DataTable` propio (headless → render accesible controlado). `@tanstack/react-table` fijado a **v8** (la v9 es alpha con API distinta).
+
+### Design system (Fase 1)
+
+Paleta de marca basada en **TailAdmin** (referencia elegida para el proyecto): primario azul, superficies **navy** en modo oscuro + variante clara, y colores semánticos (`success`/`warning`/`danger`/`info`). Patrón **Tailwind v4 CSS-first** (sin archivo de config): tokens crudos en `:root`/`.dark` dentro de `apps/web/src/styles.css`, mapeados a utilidades con `@theme inline` → `--color-*`. Así **todas las pantallas comparten un único sistema visual** en lugar de estilos ad-hoc por pantalla.
+
+- **Modo claro/oscuro:** clase `.dark` en `<html>`, estado en `ThemeProvider` (contexto separado del de sesión para acotar re-renders), persistido en `localStorage` y aplicado antes del primer render (sin parpadeo).
+- **Tipografía:** Inter Variable (`@fontsource-variable/inter`).
+- **Layout:** sidebar navy + header (estilo TailAdmin), navegación gateada por rol vía `can()`, responsive (drawer en móvil).
+- **Feedback:** toasts (`sonner`) en las mutaciones; estados de carga con `Skeleton`; accesibilidad con primitivas Radix (focus-trap, roles ARIA) y tablas semánticas (`caption`, `th scope`).
 
 ---
 
@@ -287,9 +306,11 @@ Dockerfile para empaquetar la app. GitHub Actions para CI/CD automático.
 
 ### CI/CD pipeline
 
-1. `git push` a `develop` o `main`.
-2. GitHub Actions: install → lint → test → build Docker image.
+1. `git push` a cualquier rama (o `pull_request` hacia `main`).
+2. GitHub Actions corre los gates de calidad, los rápidos primero (fail-fast): `format:check` (Prettier) → `lint` (ESLint) → `typecheck` → tests unitarios + build → integración (RLS + auth contra Postgres real) → build de imágenes Docker → revisión de dependencias.
 3. Si todo pasa: Railway auto-deploys desde la rama.
+
+**Fin de línea determinista:** `.gitattributes` (`* text=auto eol=lf`) normaliza todos los archivos de texto a LF en cualquier SO, de modo que `format:check` es reproducible entre plataformas (un working tree en Windows no diverge por CRLF).
 
 ---
 
@@ -336,7 +357,7 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 | `protectedProcedure`      | sesión válida (cookie de access) | `UNAUTHORIZED` → **401** |
 | `actionProcedure(action)` | permiso del rol según la matriz  | `FORBIDDEN` → **403**    |
 
-- La **matriz RBAC** (`common/authz/permissions.ts`) es la única fuente de verdad `rol → acciones`, con regla **default-deny** (lo no permitido explícitamente se niega).
+- La **matriz RBAC** vive en `packages/shared` (`authz/permissions.ts`) como única fuente de verdad `rol → acciones`, con regla **default-deny** (lo no permitido explícitamente se niega). `apps/api/src/common/authz/permissions.ts` la re-exporta; el **frontend** la consume vía `can(role, action)` para guards de ruta y visibilidad de UI, sin duplicar reglas (Fase 1).
 - tRPC mapea el código de `TRPCError` al status HTTP automáticamente; el `errorFormatter` central expone `code` + `message` (+ errores Zod) sin stacktraces.
 - **RLS es el backstop a nivel de datos** (aislamiento por tenant), independiente del chequeo de permisos.
 - **Frontend:** los guards `beforeLoad` de TanStack Router replican el chequeo (redirigen ante 401 y ocultan/bloquean pantallas por rol, incluso por URL directa). El servidor siempre revalida: el guard del front es solo UX.

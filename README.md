@@ -47,7 +47,7 @@ Objetivos de producto:
 3. Mensualidad por el producto.
 4. Servicios externos a cargo del proveedor del CRM, **sin riesgo de sobregiro**.
 
-> **Estado:** Fase 0 (fundación técnica) completa. Ver [Roadmap de fases](#roadmap-de-fases).
+> **Estado:** Fases 0 (fundación técnica) y 1 (Clients + Memberships + Users) completas. Ver [Roadmap de fases](#roadmap-de-fases).
 
 ---
 
@@ -76,6 +76,7 @@ crm-gym/
 ├── apps/
 │   ├── api/                 # Backend NestJS (ESM) + tRPC + Prisma
 │   │   ├── prisma/          # schema.prisma, migraciones, seed
+│   │   ├── prisma.config.ts # config Prisma: schema, seed y carga del .env raíz
 │   │   ├── src/
 │   │   │   ├── auth/        # login/refresh/logout, token & cookie services
 │   │   │   ├── common/authz # matriz RBAC central (default-deny)
@@ -175,6 +176,8 @@ pnpm dev
 
 `pnpm dev` compila primero `@crm-gym/shared` y luego arranca API (puerto 3000) y Web (puerto 5173) en paralelo. El `.env` por defecto ya apunta a `localhost:5432`, así que no hay que editar las URLs.
 
+> La CLI de Prisma (`pnpm db:migrate` / `pnpm db:seed`) toma las variables del `.env` de la raíz del monorepo vía [`apps/api/prisma.config.ts`](apps/api/prisma.config.ts), por lo que funcionan desde el host sin exportar variables a mano. En Docker, `docker-compose` inyecta esas variables en el contenedor.
+
 > Si antes levantaste el stack completo con Docker, libera los puertos del API y la Web antes de `pnpm dev`:
 >
 > ```powershell
@@ -243,6 +246,8 @@ Desde la raíz del repo:
 | `pnpm db:migrate`  | Aplica migraciones (rol owner)                              |
 | `pnpm db:seed`     | Puebla datos de prueba                                      |
 | `pnpm db:studio`   | Abre Prisma Studio                                          |
+
+> `pnpm db:migrate` (`prisma migrate deploy`) es **forward-only y no destructivo**: aplica solo las migraciones pendientes (historial en `_prisma_migrations`) y nunca borra datos. Con el esquema intacto y sin migraciones nuevas es un no-op; los datos creados desde la web se conservan. Para reconstruir desde cero —**borrando** los datos— usa `prisma migrate reset` (solo desarrollo): hace drop, re-aplica las migraciones y re-ejecuta el seed. Las migraciones de este proyecto son solo estructura (DDL), no insertan datos: tras un drop manual del esquema, los datos demo solo vuelven con `pnpm db:seed`.
 
 Tests de integración (requieren Postgres):
 
@@ -372,8 +377,8 @@ La rama `main` está protegida: requiere PR y que todos los checks estén en ver
 | Fase | Nombre                                                  | Estado       |
 | ---- | ------------------------------------------------------- | ------------ |
 | 0    | Fundación técnica (auth, multi-tenancy, CI/CD, entorno) | ✅ Completa  |
-| 1    | Clients + Memberships + Users                           | ⏳ Siguiente |
-| 2    | Payments/Cash + Access/Attendance                       | —            |
+| 1    | Clients + Memberships + Users                           | ✅ Completa  |
+| 2    | Payments/Cash + Access/Attendance                       | ⏳ Siguiente |
 | 3    | Communication (WhatsApp) + Reports/Dashboard            | —            |
 | 4    | Módulos opcionales (Inventory, Billing, onboarding)     | —            |
 | 5    | Deploy + Production (Railway, backups, hardening)       | —            |

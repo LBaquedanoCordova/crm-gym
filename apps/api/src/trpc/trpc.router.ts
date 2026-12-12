@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { router } from './trpc.js';
+import { AuditRouter } from '../audit/audit.router.js';
 import { AuthRouter } from '../auth/auth.router.js';
+import { ClientsRouter } from '../clients/clients.router.js';
+import { MembershipsRouter } from '../memberships/memberships.router.js';
+import { PlansRouter } from '../memberships/plans.router.js';
 import { UsersRouter } from '../users/users.router.js';
 
 @Injectable()
@@ -8,12 +12,20 @@ export class TrpcRouter {
   constructor(
     private readonly authRouter: AuthRouter,
     private readonly usersRouter: UsersRouter,
+    private readonly clientsRouter: ClientsRouter,
+    private readonly plansRouter: PlansRouter,
+    private readonly membershipsRouter: MembershipsRouter,
+    private readonly auditRouter: AuditRouter,
   ) {}
 
   createAppRouter() {
     return router({
       auth: this.authRouter.build(),
       users: this.usersRouter.build(),
+      clients: this.clientsRouter.build(),
+      plans: this.plansRouter.build(),
+      memberships: this.membershipsRouter.build(),
+      audit: this.auditRouter.build(),
     });
   }
 }
