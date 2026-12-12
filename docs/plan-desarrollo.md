@@ -170,6 +170,15 @@
 - **Design system** del frontend definido y documentado (paleta estilo TailAdmin, modo claro/oscuro, tipografía Inter); ver `docs/arquitectura-tecnica.md` §8.
 - **Fechas** almacenadas como `@db.Date`; la lógica de negocio calcula a granularidad de día y usa la hora de Lima (UTC-5) para "hoy".
 
+**Refinamientos adicionales de cierre (reforzado, sin deuda hacia Fase 2):**
+
+- **Congelamiento como pausa real:** congelar ahora pone la membresía en `FROZEN` con una ventana `frozenUntil` (además de extender el vencimiento por los días pausados). El estado derivado es `FROZEN` mientras `hoy < frozenUntil` y se reanuda por fecha después; una acción manual **Reanudar** normaliza el estado almacenado (el job diario de Fase 3 hará lo mismo). Antes `FROZEN` estaba declarado en todo el código pero no se escribía nunca.
+- **Eliminar cliente = soft-delete:** `clients.remove` desactiva (`isActive=false`) en lugar de borrar; la fila y su historial permanecen en la BD y se ocultan de los listados por defecto (filtro "Mostrar inactivos" + acción **Reactivar**). Evita perder historial por cascada (relevante para pagos en Fase 2).
+- **Anti-escalación de privilegios:** solo un OWNER puede crear, promover o gestionar (editar, resetear contraseña, desactivar, eliminar) cuentas OWNER; nadie cambia su propio rol. Antes un ADMIN podía mintear/promover OWNER.
+- **Revocación de sesión:** resetear la contraseña o desactivar a un usuario revoca sus refresh tokens vivos en la misma transacción (una sesión robada no sobrevive al reset; un usuario desactivado pierde la sesión de inmediato).
+- **Accesibilidad de tablas:** las filas clicables del `DataTable` son operables por teclado (foco visible, Enter/Espacio) con nombre accesible por fila.
+- **Contratos:** `renewMembershipSchema` ya no acepta `startDate` (el servicio lo ignoraba); el schema de cliente rechaza fechas de nacimiento futuras.
+
 ---
 
 ### Fase 2: Payments/Cash + Access/Attendance

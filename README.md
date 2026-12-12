@@ -342,6 +342,9 @@ El frontend replica los chequeos con guards `beforeLoad` (UX); **el servidor sie
 - **Integración (Vitest + Postgres real):**
   - RLS: acceso cruzado entre tenants bloqueado.
   - Auth: login, rotación de refresh, revocación de familia por reuso, logout idempotente.
+  - Clientes: soft-delete (desactivar/reactivar, oculto por defecto) y conflicto de documento.
+  - Membresías: pausa real (congelar/reanudar) que extiende el vencimiento.
+  - Usuarios: anti-escalación de rol OWNER y revocación de sesión en reset/desactivación.
 
 ```powershell
 pnpm test                               # unit (API + Web)

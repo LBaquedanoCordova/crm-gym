@@ -174,6 +174,7 @@ Auth propio con `@nestjs/jwt` (firma/verificación de JWT) y `bcrypt` (hash de c
 - Ambos viajan en **cookies httpOnly** (nunca en JS): el adapter Express de tRPC v11 expone `ctx.res`, así que `auth.login`/`refresh`/`logout` setean y limpian las cookies. `SameSite=Lax`; `Secure` en producción (HTTPS).
 - **Rotación con detección de reuso:** cada `refresh` revoca el token presentado y emite uno nuevo. Si llega un refresh **ya revocado** o con hash que no coincide (señal de robo/replay), se **revoca toda la familia de sesión** del usuario y se audita `auth.refresh_reuse_detected`. `login`, `refresh`, `logout` y la detección de reuso se auditan dentro de la misma transacción `withTenant`.
 - **Auto-refresh transparente en el front:** un `TRPCLink` personalizado detecta `UNAUTHORIZED` en operaciones que no son `auth.*`, llama a `auth.refresh` una sola vez (deduplicado con una promesa compartida) y reintenta la operación original; si el refresh falla, purga el cache de sesión y redirige a `/login`. El entregable de sesión queda funcional end-to-end (la sesión no muere en silencio al expirar el access).
+- **Revocación de sesión en eventos sensibles:** al **resetear la contraseña** o **desactivar** a un usuario se revocan todos sus refresh tokens vivos, en la misma transacción que la operación (una contraseña robada no sobrevive al reset; un usuario desactivado pierde la sesión de inmediato, además de que `refresh` ya valida `isActive`).
 - **Trade-off (documentado):** el access token no se revoca en logout — es el modelo estándar de JWT stateless, mitigado con TTL corto (≤ 15 min). Una denylist de access tokens es hardening de fase posterior (Fase 5/6).
 
 ### Token structure
@@ -197,6 +198,8 @@ Auth propio con `@nestjs/jwt` (firma/verificación de JWT) y `bcrypt` (hash de c
 | Owner        | Acceso total, configuración, correcciones auditadas |
 | Admin        | Igual que owner excepto configuración del tenant    |
 | Receptionist | Control de acceso, cobros, consulta de clientes     |
+
+> **Anti-escalación (Fase 1):** solo un OWNER puede crear, promover o gestionar (editar, resetear contraseña, desactivar, eliminar) cuentas con rol OWNER, y ningún usuario puede cambiar su propio rol. Se valida en el backend (el frontend además oculta la opción OWNER y las acciones sobre dueños para no-dueños).
 
 ---
 
