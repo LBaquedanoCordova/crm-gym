@@ -35,14 +35,24 @@ export class UsersRouter {
       create: actionProcedure('user:create')
         .input(createUserSchema)
         .mutation(async ({ ctx, input }) => {
-          const user = await this.users.create(ctx.user.tenantId, ctx.user.id, input);
+          const user = await this.users.create(
+            ctx.user.tenantId,
+            ctx.user.id,
+            ctx.user.role,
+            input,
+          );
           return toPublicUser(user);
         }),
 
       update: actionProcedure('user:update')
         .input(updateUserSchema)
         .mutation(async ({ ctx, input }) => {
-          const user = await this.users.update(ctx.user.tenantId, ctx.user.id, input);
+          const user = await this.users.update(
+            ctx.user.tenantId,
+            ctx.user.id,
+            ctx.user.role,
+            input,
+          );
           return toPublicUser(user);
         }),
 
@@ -52,6 +62,7 @@ export class UsersRouter {
           const user = await this.users.setActive(
             ctx.user.tenantId,
             ctx.user.id,
+            ctx.user.role,
             input.id,
             input.isActive,
           );
@@ -61,14 +72,14 @@ export class UsersRouter {
       resetPassword: actionProcedure('user:update')
         .input(resetUserPasswordSchema)
         .mutation(async ({ ctx, input }) => {
-          await this.users.resetPassword(ctx.user.tenantId, ctx.user.id, input);
+          await this.users.resetPassword(ctx.user.tenantId, ctx.user.id, ctx.user.role, input);
           return { success: true };
         }),
 
       remove: actionProcedure('user:delete')
         .input(userIdSchema)
         .mutation(async ({ ctx, input }) => {
-          await this.users.remove(ctx.user.tenantId, ctx.user.id, input.id);
+          await this.users.remove(ctx.user.tenantId, ctx.user.id, ctx.user.role, input.id);
           return { success: true };
         }),
     });

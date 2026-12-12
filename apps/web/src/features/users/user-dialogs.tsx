@@ -8,6 +8,7 @@ import {
   updateUserSchema,
   type CreateUserInput,
   type ResetUserPasswordInput,
+  type Role,
   type UpdateUserInput,
 } from '@crm-gym/shared';
 import { Button } from '@/components/ui/button';
@@ -43,10 +44,12 @@ function RoleField({
   value,
   onChange,
   error,
+  roles,
 }: {
   value: string;
   onChange: (value: string) => void;
   error?: string;
+  roles: readonly Role[];
 }) {
   return (
     <Field label="Rol" htmlFor="role" error={error}>
@@ -55,7 +58,7 @@ function RoleField({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {ROLES.map((role) => (
+          {roles.map((role) => (
             <SelectItem key={role} value={role}>
               {roleLabel(role)}
             </SelectItem>
@@ -66,7 +69,16 @@ function RoleField({
   );
 }
 
-export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
+/** El rol OWNER solo lo puede asignar otro OWNER (se valida también en el backend). */
+function assignableRoles(canAssignOwner: boolean): readonly Role[] {
+  return canAssignOwner ? ROLES : ROLES.filter((role) => role !== 'OWNER');
+}
+
+export function CreateUserDialog({
+  open,
+  onOpenChange,
+  canAssignOwner,
+}: DialogProps & { canAssignOwner: boolean }) {
   const utils = trpc.useUtils();
   const {
     control,
@@ -120,6 +132,7 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
                 value={field.value}
                 onChange={field.onChange}
                 error={errors.role?.message}
+                roles={assignableRoles(canAssignOwner)}
               />
             )}
           />
@@ -150,7 +163,12 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
   );
 }
 
-export function EditUserDialog({ open, onOpenChange, user }: DialogProps & { user: User }) {
+export function EditUserDialog({
+  open,
+  onOpenChange,
+  user,
+  canAssignOwner,
+}: DialogProps & { user: User; canAssignOwner: boolean }) {
   const utils = trpc.useUtils();
   const {
     control,
@@ -204,6 +222,7 @@ export function EditUserDialog({ open, onOpenChange, user }: DialogProps & { use
                 value={field.value}
                 onChange={field.onChange}
                 error={errors.role?.message}
+                roles={assignableRoles(canAssignOwner)}
               />
             )}
           />
