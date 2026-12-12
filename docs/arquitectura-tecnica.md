@@ -106,6 +106,12 @@ En un monorepo ESM puro se adopta el nuevo generador **`prisma-client`** (ESM-fi
 
 El adapter **no cambia las semánticas de RLS**: la extensión de RLS sigue abriendo una transacción interactiva por operación y fijando el GUC LOCAL (`set_config('app.current_tenant', …, true)`), de modo que la conexión del pool vuelve limpia tras el COMMIT y el aislamiento por tenant se mantiene fail-closed (ver §3). El rol de conexión sigue siendo `app_user` (no-owner) en runtime y owner en migración/seed.
 
+### Configuración de Prisma y carga de entorno
+
+La configuración de Prisma vive en `apps/api/prisma.config.ts` (`@prisma/config`, el camino por defecto en Prisma 7; `package.json#prisma` queda deprecado). Allí se declara el `schema` y el comando de `seed`. Además, el archivo **carga explícitamente el `.env` del monorepo** (`process.loadEnvFile` sobre la raíz, protegido por existencia): la CLI de Prisma corre con `cwd = apps/api` y no sube al root a buscarlo, mientras que el runtime NestJS sí lo hace vía `ConfigModule`. El guard por existencia hace que en Docker (donde las variables las inyecta `docker-compose` y no hay `.env`) sea un no-op. Esto permite correr `pnpm db:migrate` / `pnpm db:seed` desde el host sin fijar variables a mano.
+
+**Desarrollo local — modo híbrido (opcional):** además del stack completo en `docker-compose`, el entorno admite un modo híbrido en el que **solo Postgres** corre en Docker (`docker compose up -d postgres`) y la API y el Web se ejecutan en el host con `pnpm dev`. Útil cuando el `pnpm install` del build de las imágenes es poco fiable por la red; las URLs de `.env` (`localhost:5432`) sirven para ambos modos.
+
 ---
 
 ## 7. API — tRPC

@@ -19,9 +19,6 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio"
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
-  },
   "dependencies": {
     "@crm-gym/shared": "workspace:*",
     "@nestjs/common": "^12.6.3",
