@@ -9,7 +9,7 @@ import {
   freezeMembershipSchema,
   renewMembershipSchema,
 } from '@crm-gym/shared';
-import { Snowflake, Ban, RefreshCw, Plus } from 'lucide-react';
+import { Snowflake, Ban, RefreshCw, Plus, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -68,6 +68,7 @@ export function MembershipActions({ client }: Props) {
 
   const current = client.currentMembership;
   const hasActive = current != null && (current.status === 'ACTIVE' || current.status === 'FROZEN');
+  const isFrozen = current?.status === 'FROZEN';
 
   return (
     <div className="flex flex-wrap gap-2">
@@ -98,27 +99,54 @@ export function MembershipActions({ client }: Props) {
               />
             </>
           )}
-          {can('membership:freeze') && (
-            <>
-              <Button size="sm" variant="outline" onClick={() => setFreezeOpen(true)}>
-                <Snowflake className="h-4 w-4" aria-hidden />
-                Congelar
-              </Button>
-              <FreezeDialog
-                membershipId={current.id}
-                remainingDays={MAX_FREEZE_DAYS_PER_PERIOD - current.frozenDaysUsed}
-                clientId={client.id}
-                open={freezeOpen}
-                onOpenChange={setFreezeOpen}
-              />
-            </>
-          )}
+          {can('membership:freeze') &&
+            (isFrozen ? (
+              <ResumeAction membershipId={current.id} clientId={client.id} />
+            ) : (
+              <>
+                <Button size="sm" variant="outline" onClick={() => setFreezeOpen(true)}>
+                  <Snowflake className="h-4 w-4" aria-hidden />
+                  Congelar
+                </Button>
+                <FreezeDialog
+                  membershipId={current.id}
+                  remainingDays={MAX_FREEZE_DAYS_PER_PERIOD - current.frozenDaysUsed}
+                  clientId={client.id}
+                  open={freezeOpen}
+                  onOpenChange={setFreezeOpen}
+                />
+              </>
+            ))}
           {can('membership:cancel') && (
             <CancelAction membershipId={current.id} clientId={client.id} />
           )}
         </>
       )}
     </div>
+  );
+}
+
+function ResumeAction({ membershipId, clientId }: { membershipId: string; clientId: string }) {
+  const utils = trpc.useUtils();
+  const mutation = trpc.memberships.resume.useMutation({
+    onSuccess: async () => {
+      await utils.clients.getById.invalidate({ id: clientId });
+      await utils.memberships.list.invalidate();
+      toast.success('Membresía reanudada.');
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={mutation.isPending}
+      onClick={() => mutation.mutate({ membershipId })}
+    >
+      <Play className="h-4 w-4" aria-hidden />
+      {mutation.isPending ? 'Reanudando…' : 'Reanudar'}
+    </Button>
   );
 }
 
@@ -468,7 +496,7 @@ function FreezeDialog({
               id="days"
               type="number"
               min={1}
-              max={MAX_FREEZE_DAYS_PER_PERIOD}
+              max={Math.max(1, remainingDays)}
               {...register('days', { valueAsNumber: true })}
             />
           </Field>

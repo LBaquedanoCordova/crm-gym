@@ -48,8 +48,30 @@ describe('deriveMembershipState (vencimiento, por vencer, gracia)', () => {
     expect(deriveMembershipState(utc(2026, 2, 1), endDate, 'ACTIVE', opts)).toBe('EXPIRED');
   });
 
-  it('una membresía congelada siempre deriva a FROZEN', () => {
+  it('congelada sin ventana de pausa (frozenUntil nulo) → FROZEN', () => {
     expect(deriveMembershipState(utc(2026, 2, 1), endDate, 'FROZEN', opts)).toBe('FROZEN');
+  });
+
+  it('congelada dentro de la ventana de pausa (now < frozenUntil) → FROZEN', () => {
+    const frozenUntil = utc(2026, 1, 25);
+    expect(deriveMembershipState(utc(2026, 1, 20), endDate, 'FROZEN', opts, frozenUntil)).toBe(
+      'FROZEN',
+    );
+  });
+
+  it('congelada cuya pausa ya terminó (now >= frozenUntil) → se reanuda y deriva de la fecha', () => {
+    const frozenUntil = utc(2026, 1, 20);
+    // now=25-ene, vence 30-ene (umbral por vencer) → UPCOMING (auto-reanudación lógica).
+    expect(deriveMembershipState(utc(2026, 1, 25), endDate, 'FROZEN', opts, frozenUntil)).toBe(
+      'UPCOMING',
+    );
+  });
+
+  it('el día exacto de fin de pausa (now === frozenUntil) ya está reanudada', () => {
+    const frozenUntil = utc(2026, 1, 20);
+    expect(deriveMembershipState(utc(2026, 1, 20), endDate, 'FROZEN', opts, frozenUntil)).toBe(
+      'ACTIVE',
+    );
   });
 
   it('una membresía anulada siempre deriva a CANCELLED', () => {
@@ -57,24 +79,27 @@ describe('deriveMembershipState (vencimiento, por vencer, gracia)', () => {
   });
 });
 
-describe('applyFreeze (congelamiento extiende el vencimiento)', () => {
-  it('extiende el vencimiento por los días congelados', () => {
-    const result = applyFreeze(utc(2026, 1, 30), 5, 0, MAX_FREEZE_DAYS_PER_PERIOD);
+describe('applyFreeze (pausa real: extiende el vencimiento y define la ventana)', () => {
+  const now = utc(2026, 1, 20);
+
+  it('extiende el vencimiento y fija frozenUntil = hoy + días de pausa', () => {
+    const result = applyFreeze(utc(2026, 1, 30), 5, 0, MAX_FREEZE_DAYS_PER_PERIOD, now);
     expect(result.newEndDate).toEqual(utc(2026, 2, 4));
     expect(result.frozenDaysUsed).toBe(5);
+    expect(result.frozenUntil).toEqual(utc(2026, 1, 25));
   });
 
   it('acumula los días usados en el período', () => {
-    const result = applyFreeze(utc(2026, 1, 30), 3, 2, MAX_FREEZE_DAYS_PER_PERIOD);
+    const result = applyFreeze(utc(2026, 1, 30), 3, 2, MAX_FREEZE_DAYS_PER_PERIOD, now);
     expect(result.frozenDaysUsed).toBe(5);
   });
 
   it('rechaza si supera el máximo de días por período', () => {
-    expect(() => applyFreeze(utc(2026, 1, 30), 6, 2, MAX_FREEZE_DAYS_PER_PERIOD)).toThrow();
+    expect(() => applyFreeze(utc(2026, 1, 30), 6, 2, MAX_FREEZE_DAYS_PER_PERIOD, now)).toThrow();
   });
 
   it('rechaza días no positivos', () => {
-    expect(() => applyFreeze(utc(2026, 1, 30), 0, 0, MAX_FREEZE_DAYS_PER_PERIOD)).toThrow();
+    expect(() => applyFreeze(utc(2026, 1, 30), 0, 0, MAX_FREEZE_DAYS_PER_PERIOD, now)).toThrow();
   });
 });
 

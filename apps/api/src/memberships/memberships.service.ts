@@ -159,13 +159,14 @@ export class MembershipsService {
       });
     }
 
-    let result: { newEndDate: Date; frozenDaysUsed: number };
+    let result: { newEndDate: Date; frozenDaysUsed: number; frozenUntil: Date };
     try {
       result = applyFreeze(
         membership.endDate,
         input.days,
         membership.frozenDaysUsed,
         MAX_FREEZE_DAYS_PER_PERIOD,
+        limaToday(),
       );
     } catch (error) {
       throw new TRPCError({
@@ -177,7 +178,12 @@ export class MembershipsService {
     return this.prisma.withTenant(tenantId, async (tx) => {
       const updated = await tx.membership.update({
         where: { id: membership.id },
-        data: { endDate: result.newEndDate, frozenDaysUsed: result.frozenDaysUsed },
+        data: {
+          status: 'FROZEN',
+          endDate: result.newEndDate,
+          frozenDaysUsed: result.frozenDaysUsed,
+          frozenUntil: result.frozenUntil,
+        },
       });
       await tx.membershipFreeze.create({
         data: {
@@ -195,8 +201,39 @@ export class MembershipsService {
           entity: 'membership',
           entityId: membership.id,
           userId,
-          metadata: { days: input.days, newEndDate: result.newEndDate.toISOString() },
+          metadata: {
+            days: input.days,
+            newEndDate: result.newEndDate.toISOString(),
+            frozenUntil: result.frozenUntil.toISOString(),
+          },
         },
+        tx,
+      );
+      return updated;
+    });
+  }
+
+  /**
+   * Reanuda manualmente una membresía pausada (FROZEN → ACTIVE), limpiando la
+   * ventana de pausa. El vencimiento ya quedó extendido al congelar, así que no
+   * se recalcula. (La reanudación por fecha ya opera en el estado derivado; esto
+   * normaliza el estado almacenado antes de que lo haga el job diario de Fase 3.)
+   */
+  async resume(tenantId: string, userId: string, membershipId: string): Promise<Membership> {
+    const membership = await this.getMembership(tenantId, membershipId);
+    if (membership.status !== 'FROZEN') {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'La membresía no está congelada.',
+      });
+    }
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const updated = await tx.membership.update({
+        where: { id: membership.id },
+        data: { status: 'ACTIVE', frozenUntil: null },
+      });
+      await this.audit.record(
+        { action: 'membership.resume', entity: 'membership', entityId: membership.id, userId },
         tx,
       );
       return updated;
