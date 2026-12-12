@@ -56,9 +56,7 @@ export function ClientsListPage() {
       {
         id: 'membership',
         header: 'Membresía',
-        cell: ({ row }) => (
-          <StateBadge state={row.original.currentMembership?.state ?? 'NONE'} />
-        ),
+        cell: ({ row }) => <StateBadge state={row.original.currentMembership?.state ?? 'NONE'} />,
       },
     ],
     [],
@@ -110,7 +108,9 @@ export function ClientsListPage() {
             caption="Lista de clientes"
             isLoading={isLoading}
             emptyMessage="No se encontraron clientes."
-            onRowClick={(row) => navigate({ to: '/clients/$clientId', params: { clientId: row.id } })}
+            onRowClick={(row) =>
+              navigate({ to: '/clients/$clientId', params: { clientId: row.id } })
+            }
           />
           {data && data.total > data.pageSize && (
             <div className="mt-4 flex items-center justify-between text-sm">

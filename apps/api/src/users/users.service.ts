@@ -1,10 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
-import type {
-  CreateUserInput,
-  ResetUserPasswordInput,
-  UpdateUserInput,
-} from '@crm-gym/shared';
+import type { CreateUserInput, ResetUserPasswordInput, UpdateUserInput } from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { PasswordService } from '../auth/password.service.js';
 import { Prisma, type User } from '../prisma/client.js';
@@ -130,7 +126,12 @@ export class UsersService {
       await tx.user.update({ where: { id: target.id }, data: { passwordHash } });
       // Nunca se registra la contraseña en la auditoría, solo el hecho.
       await this.audit.record(
-        { action: 'user.reset_password', entity: 'user', entityId: target.id, userId: actingUserId },
+        {
+          action: 'user.reset_password',
+          entity: 'user',
+          entityId: target.id,
+          userId: actingUserId,
+        },
         tx,
       );
     });
@@ -161,6 +162,9 @@ export class UsersService {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return new TRPCError({ code: 'CONFLICT', message: 'Ya existe un usuario con ese correo.' });
     }
-    return new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'No se pudo guardar el usuario.' });
+    return new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'No se pudo guardar el usuario.',
+    });
   }
 }

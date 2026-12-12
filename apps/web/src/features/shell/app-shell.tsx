@@ -83,7 +83,11 @@ export function AppShell() {
         )}
       >
         <div className="flex h-16 items-center justify-between px-6">
-          <Link to="/" className="flex items-center gap-2 font-semibold" onClick={() => setMobileOpen(false)}>
+          <Link
+            to="/"
+            className="flex items-center gap-2 font-semibold"
+            onClick={() => setMobileOpen(false)}
+          >
             <Dumbbell className="h-5 w-5 text-[var(--color-primary)]" aria-hidden />
             CRM Gimnasios
           </Link>

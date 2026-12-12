@@ -52,9 +52,7 @@ describe('Clients (integración)', () => {
   });
 
   it('crea un cliente y lo encuentra por búsqueda (con código de acceso para QR)', async () => {
-    const created = await runWithTenant(tenantA, () =>
-      clients.create(tenantA, userA, baseClient),
-    );
+    const created = await runWithTenant(tenantA, () => clients.create(tenantA, userA, baseClient));
     expect(created.accessCode).toBeTruthy();
 
     const result = await runWithTenant(tenantA, () =>

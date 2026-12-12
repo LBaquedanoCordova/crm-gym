@@ -116,7 +116,10 @@ export function computeRenewal(
  * Precio acordado tras aplicar un descuento porcentual (0–100). Redondea a 2
  * decimales (soles). Sin descuento devuelve el precio base.
  */
-export function applyDiscount(basePrice: number, discountPercent: number | null | undefined): number {
+export function applyDiscount(
+  basePrice: number,
+  discountPercent: number | null | undefined,
+): number {
   if (discountPercent == null || discountPercent === 0) return round2(basePrice);
   if (discountPercent < 0 || discountPercent > 100) {
     throw new Error('El porcentaje de descuento debe estar entre 0 y 100.');

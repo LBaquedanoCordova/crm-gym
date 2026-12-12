@@ -83,7 +83,8 @@ export class PlansService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
         throw new TRPCError({
           code: 'CONFLICT',
-          message: 'No se puede eliminar un plan con membresías asociadas. Desactívalo en su lugar.',
+          message:
+            'No se puede eliminar un plan con membresías asociadas. Desactívalo en su lugar.',
         });
       }
       throw error;

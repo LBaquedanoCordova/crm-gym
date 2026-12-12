@@ -136,14 +136,14 @@ React puro con Vite como bundler. Sin framework encima (no SSR).
 
 ### Key libraries
 
-| Library               | Purpose                                      |
-| --------------------- | -------------------------------------------- |
-| shadcn/ui + Radix     | Component library (accessible, customizable) |
-| TanStack Table        | Data tables (clients, payments, attendance)  |
-| TanStack Router       | Client-side routing                          |
-| Recharts              | Dashboard charts                             |
-| React Hook Form + Zod | Form management with validation              |
-| @trpc/react-query     | tRPC client with React Query caching         |
+| Library               | Purpose                                            |
+| --------------------- | -------------------------------------------------- |
+| shadcn/ui + Radix     | Component library (accessible, customizable)       |
+| TanStack Table        | Data tables (clients, payments, attendance)        |
+| TanStack Router       | Client-side routing                                |
+| Recharts              | Dashboard charts                                   |
+| React Hook Form + Zod | Form management with validation                    |
+| @trpc/react-query     | tRPC client with React Query caching               |
 | Radix UI + sonner     | Primitivas accesibles (dialog, select, …) y toasts |
 | qrcode.react          | Render del QR del código de acceso del cliente     |
 
@@ -306,9 +306,11 @@ Dockerfile para empaquetar la app. GitHub Actions para CI/CD automático.
 
 ### CI/CD pipeline
 
-1. `git push` a `develop` o `main`.
-2. GitHub Actions: install → lint → test → build Docker image.
+1. `git push` a cualquier rama (o `pull_request` hacia `main`).
+2. GitHub Actions corre los gates de calidad, los rápidos primero (fail-fast): `format:check` (Prettier) → `lint` (ESLint) → `typecheck` → tests unitarios + build → integración (RLS + auth contra Postgres real) → build de imágenes Docker → revisión de dependencias.
 3. Si todo pasa: Railway auto-deploys desde la rama.
+
+**Fin de línea determinista:** `.gitattributes` (`* text=auto eol=lf`) normaliza todos los archivos de texto a LF en cualquier SO, de modo que `format:check` es reproducible entre plataformas (un working tree en Windows no diverge por CRLF).
 
 ---
 

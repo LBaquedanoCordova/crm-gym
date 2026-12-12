@@ -1,4 +1,8 @@
-import { GRACE_PERIOD_DAYS, MAX_FREEZE_DAYS_PER_PERIOD, UPCOMING_EXPIRATION_DAYS } from '@crm-gym/shared';
+import {
+  GRACE_PERIOD_DAYS,
+  MAX_FREEZE_DAYS_PER_PERIOD,
+  UPCOMING_EXPIRATION_DAYS,
+} from '@crm-gym/shared';
 import {
   applyDiscount,
   applyFreeze,

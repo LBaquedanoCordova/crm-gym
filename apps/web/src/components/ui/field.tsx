@@ -21,9 +21,7 @@ export function Field({ label, htmlFor, error, hint, className, children }: Fiel
     <div className={cn('flex flex-col gap-1.5', className)}>
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
-      {hint && !error && (
-        <p className="text-xs text-[var(--color-muted-foreground)]">{hint}</p>
-      )}
+      {hint && !error && <p className="text-xs text-[var(--color-muted-foreground)]">{hint}</p>}
       {error && (
         <p id={`${htmlFor}-error`} className="text-sm text-[var(--color-destructive)]">
           {error}

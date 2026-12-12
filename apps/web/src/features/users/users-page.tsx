@@ -84,10 +84,18 @@ export function UsersPage() {
             <caption className="sr-only">Usuarios del equipo</caption>
             <thead className="border-b border-[var(--color-border)] text-xs uppercase text-[var(--color-muted-foreground)]">
               <tr>
-                <th scope="col" className="px-4 py-3 font-medium">Nombre</th>
-                <th scope="col" className="px-4 py-3 font-medium">Correo</th>
-                <th scope="col" className="px-4 py-3 font-medium">Rol</th>
-                <th scope="col" className="px-4 py-3 font-medium">Estado</th>
+                <th scope="col" className="px-4 py-3 font-medium">
+                  Nombre
+                </th>
+                <th scope="col" className="px-4 py-3 font-medium">
+                  Correo
+                </th>
+                <th scope="col" className="px-4 py-3 font-medium">
+                  Rol
+                </th>
+                <th scope="col" className="px-4 py-3 font-medium">
+                  Estado
+                </th>
                 <th scope="col" className="px-4 py-3 font-medium">
                   <span className="sr-only">Acciones</span>
                 </th>
@@ -113,7 +121,11 @@ export function UsersPage() {
                     <td className="px-4 py-3 text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="sm" aria-label={`Acciones de ${user.firstName}`}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Acciones de ${user.firstName}`}
+                          >
                             <MoreHorizontal className="h-4 w-4" aria-hidden />
                           </Button>
                         </DropdownMenuTrigger>

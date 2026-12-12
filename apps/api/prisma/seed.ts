@@ -1,12 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import * as bcrypt from 'bcrypt';
-import {
-  DocumentType,
-  MembershipPlanKind,
-  PrismaClient,
-  UserRole,
-} from '../src/prisma/client.js';
+import { DocumentType, MembershipPlanKind, PrismaClient, UserRole } from '../src/prisma/client.js';
 
 // El seed usa la conexión owner (BYPASSRLS) para crear datos sin restricción de RLS.
 const connectionString = process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL;
@@ -55,12 +50,45 @@ const DEMO_CLIENTS: ReadonlyArray<{
   phone?: string;
   email?: string;
 }> = [
-  { firstName: 'Carlos', lastName: 'Ramírez', documentType: DocumentType.DNI, documentNumber: '40123456', phone: '987654321', email: 'carlos@demo.com' },
-  { firstName: 'María', lastName: 'Flores', documentType: DocumentType.DNI, documentNumber: '41234567', phone: '987000111' },
-  { firstName: 'José', lastName: 'Torres', documentType: DocumentType.CE, documentNumber: '001234567' },
-  { firstName: 'Lucía', lastName: 'Díaz', documentType: DocumentType.DNI, documentNumber: '42345678' },
-  { firstName: 'Pedro', lastName: 'Castro', documentType: DocumentType.DNI, documentNumber: '43456789' },
-  { firstName: 'Ana', lastName: 'Vega', documentType: DocumentType.PASSPORT, documentNumber: 'PE123456' },
+  {
+    firstName: 'Carlos',
+    lastName: 'Ramírez',
+    documentType: DocumentType.DNI,
+    documentNumber: '40123456',
+    phone: '987654321',
+    email: 'carlos@demo.com',
+  },
+  {
+    firstName: 'María',
+    lastName: 'Flores',
+    documentType: DocumentType.DNI,
+    documentNumber: '41234567',
+    phone: '987000111',
+  },
+  {
+    firstName: 'José',
+    lastName: 'Torres',
+    documentType: DocumentType.CE,
+    documentNumber: '001234567',
+  },
+  {
+    firstName: 'Lucía',
+    lastName: 'Díaz',
+    documentType: DocumentType.DNI,
+    documentNumber: '42345678',
+  },
+  {
+    firstName: 'Pedro',
+    lastName: 'Castro',
+    documentType: DocumentType.DNI,
+    documentNumber: '43456789',
+  },
+  {
+    firstName: 'Ana',
+    lastName: 'Vega',
+    documentType: DocumentType.PASSPORT,
+    documentNumber: 'PE123456',
+  },
 ];
 
 const today = new Date();
@@ -117,7 +145,11 @@ async function main(): Promise<void> {
 
   // Membresías en distintos estados para probar la lógica de vencimientos:
   // vigente, por vencer (dentro del umbral) y vencida/morosa.
-  const membershipPlans: ReadonlyArray<{ clientIndex: number; startOffset: number; endOffset: number }> = [
+  const membershipPlans: ReadonlyArray<{
+    clientIndex: number;
+    startOffset: number;
+    endOffset: number;
+  }> = [
     { clientIndex: 0, startOffset: -10, endOffset: 20 }, // vigente
     { clientIndex: 1, startOffset: -27, endOffset: 3 }, // por vencer
     { clientIndex: 2, startOffset: -35, endOffset: -5 }, // vencida/morosa

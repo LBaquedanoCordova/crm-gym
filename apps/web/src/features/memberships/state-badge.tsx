@@ -1,7 +1,4 @@
-import {
-  MEMBERSHIP_DERIVED_STATE_LABELS,
-  type MembershipDerivedState,
-} from '@crm-gym/shared';
+import { MEMBERSHIP_DERIVED_STATE_LABELS, type MembershipDerivedState } from '@crm-gym/shared';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 
 const STATE_VARIANT: Record<MembershipDerivedState, BadgeProps['variant']> = {

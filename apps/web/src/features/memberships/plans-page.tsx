@@ -1,8 +1,5 @@
 import { useState } from 'react';
-import {
-  MEMBERSHIP_PLAN_KIND_LABELS,
-  type MembershipPlanKind,
-} from '@crm-gym/shared';
+import { MEMBERSHIP_PLAN_KIND_LABELS, type MembershipPlanKind } from '@crm-gym/shared';
 import { MoreHorizontal, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

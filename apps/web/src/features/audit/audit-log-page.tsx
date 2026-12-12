@@ -81,28 +81,44 @@ export function AuditLogPage() {
               <caption className="sr-only">Registro de auditoría</caption>
               <thead className="border-b border-[var(--color-border)] text-xs uppercase text-[var(--color-muted-foreground)]">
                 <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">Fecha</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Usuario</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Acción</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Entidad</th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Fecha
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Usuario
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Acción
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Entidad
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {data && data.items.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="px-4 py-10 text-center text-[var(--color-muted-foreground)]">
+                    <td
+                      colSpan={4}
+                      className="px-4 py-10 text-center text-[var(--color-muted-foreground)]"
+                    >
                       Sin registros para el filtro.
                     </td>
                   </tr>
                 ) : (
                   data?.items.map((entry) => (
-                    <tr key={entry.id} className="border-b border-[var(--color-border)] last:border-0">
+                    <tr
+                      key={entry.id}
+                      className="border-b border-[var(--color-border)] last:border-0"
+                    >
                       <td className="px-4 py-3 whitespace-nowrap text-[var(--color-muted-foreground)]">
                         {formatDate(entry.createdAt)}
                       </td>
                       <td className="px-4 py-3">{entry.actorName}</td>
                       <td className="px-4 py-3 font-mono text-xs">{entry.action}</td>
-                      <td className="px-4 py-3 text-[var(--color-muted-foreground)]">{entry.entity}</td>
+                      <td className="px-4 py-3 text-[var(--color-muted-foreground)]">
+                        {entry.entity}
+                      </td>
                     </tr>
                   ))
                 )}

@@ -8,7 +8,10 @@ import { defineConfig } from '@prisma/config';
 // `prisma migrate deploy` y `prisma db seed` dispongan de DATABASE_URL y
 // DATABASE_MIGRATION_URL. En Docker este archivo no existe (las variables vienen
 // de docker-compose) y el guard por existencia lo convierte en un no-op.
-for (const envPath of [resolve(process.cwd(), '..', '..', '.env'), resolve(process.cwd(), '.env')]) {
+for (const envPath of [
+  resolve(process.cwd(), '..', '..', '.env'),
+  resolve(process.cwd(), '.env'),
+]) {
   if (existsSync(envPath)) {
     process.loadEnvFile(envPath);
   }

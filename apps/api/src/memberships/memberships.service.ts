@@ -10,7 +10,13 @@ import { AuditService } from '../audit/audit.service.js';
 import { limaToday } from '../common/utils/time.js';
 import { Prisma, type Client, type Membership, type MembershipPlan } from '../prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { addDays, applyDiscount, applyFreeze, computeEndDate, computeRenewal } from './membership-rules.js';
+import {
+  addDays,
+  applyDiscount,
+  applyFreeze,
+  computeEndDate,
+  computeRenewal,
+} from './membership-rules.js';
 
 type MembershipWithRelations = Membership & { plan: MembershipPlan; client: Client };
 

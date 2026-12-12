@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
-import {
-  DISCOUNT_TYPE_LABELS,
-  documentTypeLabel,
-  membershipStatusLabel,
-} from '@crm-gym/shared';
+import { DISCOUNT_TYPE_LABELS, documentTypeLabel, membershipStatusLabel } from '@crm-gym/shared';
 import { ArrowLeft, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -22,7 +18,12 @@ export function ClientDetailPage() {
   const { clientId } = useParams({ from: '/_authed/clients/$clientId' });
   const can = useCan();
   const [editOpen, setEditOpen] = useState(false);
-  const { data: client, isLoading, isError, error } = trpc.clients.getById.useQuery({ id: clientId });
+  const {
+    data: client,
+    isLoading,
+    isError,
+    error,
+  } = trpc.clients.getById.useQuery({ id: clientId });
 
   if (isLoading) {
     return (
@@ -142,16 +143,29 @@ export function ClientDetailPage() {
                   <caption className="sr-only">Historial de membresías</caption>
                   <thead className="border-b border-[var(--color-border)] text-xs uppercase text-[var(--color-muted-foreground)]">
                     <tr>
-                      <th scope="col" className="px-4 py-3 font-medium">Plan</th>
-                      <th scope="col" className="px-4 py-3 font-medium">Vigencia</th>
-                      <th scope="col" className="px-4 py-3 font-medium">Precio</th>
-                      <th scope="col" className="px-4 py-3 font-medium">Descuento</th>
-                      <th scope="col" className="px-4 py-3 font-medium">Estado</th>
+                      <th scope="col" className="px-4 py-3 font-medium">
+                        Plan
+                      </th>
+                      <th scope="col" className="px-4 py-3 font-medium">
+                        Vigencia
+                      </th>
+                      <th scope="col" className="px-4 py-3 font-medium">
+                        Precio
+                      </th>
+                      <th scope="col" className="px-4 py-3 font-medium">
+                        Descuento
+                      </th>
+                      <th scope="col" className="px-4 py-3 font-medium">
+                        Estado
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {client.memberships.map((m) => (
-                      <tr key={m.id} className="border-b border-[var(--color-border)] last:border-0">
+                      <tr
+                        key={m.id}
+                        className="border-b border-[var(--color-border)] last:border-0"
+                      >
                         <td className="px-4 py-3">{m.planName}</td>
                         <td className="px-4 py-3 text-[var(--color-muted-foreground)]">
                           {formatDate(m.startDate)} — {formatDate(m.endDate)}

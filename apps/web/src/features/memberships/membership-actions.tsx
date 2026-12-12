@@ -113,7 +113,9 @@ export function MembershipActions({ client }: Props) {
               />
             </>
           )}
-          {can('membership:cancel') && <CancelAction membershipId={current.id} clientId={client.id} />}
+          {can('membership:cancel') && (
+            <CancelAction membershipId={current.id} clientId={client.id} />
+          )}
         </>
       )}
     </div>
@@ -256,7 +258,11 @@ function AssignDialog({
                       )}
                     />
                   </Field>
-                  <Field label="Porcentaje (%)" htmlFor="discountPercent" error={errors.discountPercent?.message}>
+                  <Field
+                    label="Porcentaje (%)"
+                    htmlFor="discountPercent"
+                    error={errors.discountPercent?.message}
+                  >
                     <Input
                       id="discountPercent"
                       type="number"
@@ -377,7 +383,11 @@ function RenewDialog({
                       )}
                     />
                   </Field>
-                  <Field label="Porcentaje (%)" htmlFor="discountPercent" error={errors.discountPercent?.message}>
+                  <Field
+                    label="Porcentaje (%)"
+                    htmlFor="discountPercent"
+                    error={errors.discountPercent?.message}
+                  >
                     <Input
                       id="discountPercent"
                       type="number"

@@ -1,11 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
-import type {
-  ClientSearchInput,
-  CreateClientInput,
-  UpdateClientInput,
-} from '@crm-gym/shared';
+import type { ClientSearchInput, CreateClientInput, UpdateClientInput } from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { Prisma, type Client, type Membership, type MembershipPlan } from '../prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -162,6 +158,9 @@ export class ClientsService {
         message: 'Ya existe un cliente con ese documento.',
       });
     }
-    return new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'No se pudo guardar el cliente.' });
+    return new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'No se pudo guardar el cliente.',
+    });
   }
 }

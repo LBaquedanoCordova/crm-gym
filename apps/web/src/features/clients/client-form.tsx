@@ -128,7 +128,11 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Tipo de documento" htmlFor="documentType" error={errors.documentType?.message}>
+            <Field
+              label="Tipo de documento"
+              htmlFor="documentType"
+              error={errors.documentType?.message}
+            >
               <Controller
                 control={control}
                 name="documentType"
@@ -148,7 +152,11 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
                 )}
               />
             </Field>
-            <Field label="Número de documento" htmlFor="documentNumber" error={errors.documentNumber?.message}>
+            <Field
+              label="Número de documento"
+              htmlFor="documentNumber"
+              error={errors.documentNumber?.message}
+            >
               <Input
                 id="documentNumber"
                 aria-invalid={!!errors.documentNumber}

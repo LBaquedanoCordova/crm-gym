@@ -116,7 +116,11 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
             control={control}
             name="role"
             render={({ field }) => (
-              <RoleField value={field.value} onChange={field.onChange} error={errors.role?.message} />
+              <RoleField
+                value={field.value}
+                onChange={field.onChange}
+                error={errors.role?.message}
+              />
             )}
           />
           <Field
@@ -125,7 +129,12 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
             error={errors.password?.message}
             hint="Mínimo 8 caracteres, con mayúscula, minúscula y número."
           >
-            <Input id="password" type="password" autoComplete="new-password" {...register('password')} />
+            <Input
+              id="password"
+              type="password"
+              autoComplete="new-password"
+              {...register('password')}
+            />
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -191,7 +200,11 @@ export function EditUserDialog({ open, onOpenChange, user }: DialogProps & { use
             control={control}
             name="role"
             render={({ field }) => (
-              <RoleField value={field.value} onChange={field.onChange} error={errors.role?.message} />
+              <RoleField
+                value={field.value}
+                onChange={field.onChange}
+                error={errors.role?.message}
+              />
             )}
           />
           <DialogFooter>
@@ -248,7 +261,12 @@ export function ResetPasswordDialog({ open, onOpenChange, user }: DialogProps & 
             error={errors.password?.message}
             hint="Mínimo 8 caracteres, con mayúscula, minúscula y número."
           >
-            <Input id="password" type="password" autoComplete="new-password" {...register('password')} />
+            <Input
+              id="password"
+              type="password"
+              autoComplete="new-password"
+              {...register('password')}
+            />
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
