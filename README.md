@@ -47,7 +47,7 @@ Objetivos de producto:
 3. Mensualidad por el producto.
 4. Servicios externos a cargo del proveedor del CRM, **sin riesgo de sobregiro**.
 
-> **Estado:** Fase 0 (fundación técnica) completa. Ver [Roadmap de fases](#roadmap-de-fases).
+> **Estado:** Fases 0 (fundación técnica) y 1 (Clients + Memberships + Users) completas. Ver [Roadmap de fases](#roadmap-de-fases).
 
 ---
 
@@ -377,8 +377,8 @@ La rama `main` está protegida: requiere PR y que todos los checks estén en ver
 | Fase | Nombre                                                  | Estado       |
 | ---- | ------------------------------------------------------- | ------------ |
 | 0    | Fundación técnica (auth, multi-tenancy, CI/CD, entorno) | ✅ Completa  |
-| 1    | Clients + Memberships + Users                           | ⏳ Siguiente |
-| 2    | Payments/Cash + Access/Attendance                       | —            |
+| 1    | Clients + Memberships + Users                           | ✅ Completa  |
+| 2    | Payments/Cash + Access/Attendance                       | ⏳ Siguiente |
 | 3    | Communication (WhatsApp) + Reports/Dashboard            | —            |
 | 4    | Módulos opcionales (Inventory, Billing, onboarding)     | —            |
 | 5    | Deploy + Production (Railway, backups, hardening)       | —            |
