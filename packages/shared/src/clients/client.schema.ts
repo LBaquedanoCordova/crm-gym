@@ -17,6 +17,15 @@ const documentNumber = z
   .min(6, 'El documento debe tener al menos 6 caracteres.')
   .max(20, 'El documento es demasiado largo.');
 
+const birthDate = optionalText(
+  z.coerce
+    .date()
+    .min(new Date('1900-01-01'), 'Fecha de nacimiento inválida.')
+    .refine((value) => value.getTime() <= Date.now(), {
+      message: 'La fecha de nacimiento no puede ser futura.',
+    }),
+);
+
 const baseClient = z.object({
   firstName,
   lastName,
@@ -24,7 +33,7 @@ const baseClient = z.object({
   documentNumber,
   phone: optionalText(z.string().trim().min(6, 'Teléfono inválido.').max(20)),
   email: optionalText(z.string().trim().email('Correo inválido.').max(120)),
-  birthDate: optionalText(z.coerce.date()),
+  birthDate,
 });
 
 /** Para `DNI` se exige exactamente 8 dígitos (regla peruana). */
@@ -54,6 +63,8 @@ export const clientSearchSchema = z.object({
   query: z.string().trim().max(80).optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(20),
+  /** Incluir clientes desactivados (soft-deleted). Por defecto se ocultan. */
+  includeInactive: z.boolean().default(false),
 });
 export type ClientSearchInput = z.infer<typeof clientSearchSchema>;
 

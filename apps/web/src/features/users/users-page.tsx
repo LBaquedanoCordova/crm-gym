@@ -39,6 +39,8 @@ export function UsersPage() {
   const [resetUser, setResetUser] = useState<User | null>(null);
   const [deleteUser, setDeleteUser] = useState<User | null>(null);
 
+  const isOwner = me?.role === 'OWNER';
+
   const setActive = trpc.users.setActive.useMutation({
     onSuccess: async () => {
       await utils.users.list.invalidate();
@@ -104,6 +106,8 @@ export function UsersPage() {
             <tbody>
               {data?.map((user) => {
                 const isSelf = user.id === me?.id;
+                // Solo un dueño gestiona cuentas de dueño (se revalida en el backend).
+                const canManage = isOwner || user.role !== 'OWNER';
                 return (
                   <tr key={user.id} className="border-b border-[var(--color-border)] last:border-0">
                     <td className="px-4 py-3 font-medium">
@@ -119,42 +123,48 @@ export function UsersPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Acciones de ${user.firstName}`}
-                          >
-                            <MoreHorizontal className="h-4 w-4" aria-hidden />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent>
-                          <DropdownMenuItem onSelect={() => setEditUser(user)}>
-                            Editar
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => setResetUser(user)}>
-                            Restablecer contraseña
-                          </DropdownMenuItem>
-                          {!isSelf && (
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                setActive.mutate({ id: user.id, isActive: !user.isActive })
-                              }
+                      {canManage ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Acciones de ${user.firstName}`}
                             >
-                              {user.isActive ? 'Desactivar' : 'Activar'}
+                              <MoreHorizontal className="h-4 w-4" aria-hidden />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent>
+                            <DropdownMenuItem onSelect={() => setEditUser(user)}>
+                              Editar
                             </DropdownMenuItem>
-                          )}
-                          {!isSelf && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem destructive onSelect={() => setDeleteUser(user)}>
-                                Eliminar
+                            <DropdownMenuItem onSelect={() => setResetUser(user)}>
+                              Restablecer contraseña
+                            </DropdownMenuItem>
+                            {!isSelf && (
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  setActive.mutate({ id: user.id, isActive: !user.isActive })
+                                }
+                              >
+                                {user.isActive ? 'Desactivar' : 'Activar'}
                               </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                            )}
+                            {!isSelf && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem destructive onSelect={() => setDeleteUser(user)}>
+                                  Eliminar
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : (
+                        <span className="text-[var(--color-muted-foreground)]" aria-hidden>
+                          —
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -164,12 +174,17 @@ export function UsersPage() {
         </div>
       )}
 
-      <CreateUserDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <CreateUserDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        canAssignOwner={Boolean(isOwner)}
+      />
       {editUser && (
         <EditUserDialog
           open={editUser != null}
           onOpenChange={(open) => !open && setEditUser(null)}
           user={editUser}
+          canAssignOwner={Boolean(isOwner)}
         />
       )}
       {resetUser && (

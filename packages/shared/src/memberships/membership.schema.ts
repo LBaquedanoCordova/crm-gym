@@ -48,11 +48,12 @@ const assignObject = z.object({
 export const assignMembershipSchema = assignObject.superRefine(enforceDiscountPair);
 export type AssignMembershipInput = z.infer<typeof assignMembershipSchema>;
 
+// La renovación no acepta fecha de inicio: el servicio encadena el nuevo período
+// tras el vencimiento actual (o desde hoy si ya venció). Ver computeRenewal.
 export const renewMembershipSchema = z
   .object({
     membershipId: z.string().uuid(),
     planId: z.string().uuid(),
-    startDate: optionalText(z.coerce.date()),
     discountType: discountType.optional(),
     discountPercent: discountPercent.optional(),
   })

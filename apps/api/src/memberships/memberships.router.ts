@@ -61,6 +61,17 @@ export class MembershipsRouter {
           return summarize(membership);
         }),
 
+      resume: actionProcedure('membership:freeze')
+        .input(membershipIdSchema)
+        .mutation(async ({ ctx, input }) => {
+          const membership = await this.memberships.resume(
+            ctx.user.tenantId,
+            ctx.user.id,
+            input.membershipId,
+          );
+          return summarize(membership);
+        }),
+
       cancel: actionProcedure('membership:cancel')
         .input(membershipIdSchema)
         .mutation(async ({ ctx, input }) => {

@@ -52,11 +52,19 @@ export class ClientsRouter {
           return toPublicClient(client, limaToday());
         }),
 
+      // Soft-delete: desactiva (la fila persiste en la BD; se oculta de los listados).
       remove: actionProcedure('client:delete')
         .input(clientIdSchema)
         .mutation(async ({ ctx, input }) => {
           await this.clients.remove(ctx.user.tenantId, ctx.user.id, input.id);
           return { success: true };
+        }),
+
+      reactivate: actionProcedure('client:delete')
+        .input(clientIdSchema)
+        .mutation(async ({ ctx, input }) => {
+          const client = await this.clients.reactivate(ctx.user.tenantId, ctx.user.id, input.id);
+          return toPublicClient(client, limaToday());
         }),
     });
   }

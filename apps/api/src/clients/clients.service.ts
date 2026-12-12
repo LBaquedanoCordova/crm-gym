@@ -20,7 +20,7 @@ export class ClientsService {
   /** Búsqueda paginada por nombre o documento. Incluye la membresía vigente. */
   async search(
     tenantId: string,
-    { query, page, pageSize }: ClientSearchInput,
+    { query, page, pageSize, includeInactive }: ClientSearchInput,
   ): Promise<{
     items: ClientWithCurrentMembership[];
     total: number;
@@ -29,6 +29,8 @@ export class ClientsService {
   }> {
     const where: Prisma.ClientWhereInput = {
       tenantId,
+      // Soft-delete: los clientes desactivados se ocultan salvo que se pidan.
+      ...(includeInactive ? {} : { isActive: true }),
       ...(query
         ? {
             OR: [
@@ -129,14 +131,33 @@ export class ClientsService {
     }
   }
 
+  /**
+   * Soft-delete: desactiva al cliente (isActive=false). La fila y todo su
+   * historial (membresías, y a futuro pagos) permanecen en la BD; los listados lo
+   * ocultan por defecto. Reversible con `reactivate`. No se hace borrado físico
+   * para no perder el historial por cascada.
+   */
   async remove(tenantId: string, userId: string, id: string): Promise<void> {
     await this.ensureExists(tenantId, id);
     await this.prisma.withTenant(tenantId, async (tx) => {
-      await tx.client.delete({ where: { id } });
+      await tx.client.update({ where: { id }, data: { isActive: false } });
       await this.audit.record(
-        { action: 'client.delete', entity: 'client', entityId: id, userId },
+        { action: 'client.deactivate', entity: 'client', entityId: id, userId },
         tx,
       );
+    });
+  }
+
+  /** Reactiva un cliente previamente desactivado (isActive=true). */
+  async reactivate(tenantId: string, userId: string, id: string): Promise<Client> {
+    await this.ensureExists(tenantId, id);
+    return this.prisma.withTenant(tenantId, async (tx) => {
+      const client = await tx.client.update({ where: { id }, data: { isActive: true } });
+      await this.audit.record(
+        { action: 'client.reactivate', entity: 'client', entityId: id, userId },
+        tx,
+      );
+      return client;
     });
   }
 

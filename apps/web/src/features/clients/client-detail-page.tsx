@@ -1,12 +1,24 @@
 import { useState } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { DISCOUNT_TYPE_LABELS, documentTypeLabel, membershipStatusLabel } from '@crm-gym/shared';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { ArrowLeft, Pencil, RotateCcw, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { QrCode } from '@/components/ui/qr-code';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { toast } from '@/components/ui/toaster';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { trpc } from '@/lib/trpc';
 import { useCan } from '@/features/auth/use-can';
@@ -66,12 +78,20 @@ export function ClientDetailPage() {
               {!client.isActive && ' · Inactivo'}
             </p>
           </div>
-          {can('client:update') && (
-            <Button variant="outline" onClick={() => setEditOpen(true)}>
-              <Pencil className="h-4 w-4" aria-hidden />
-              Editar
-            </Button>
-          )}
+          <div className="flex gap-2">
+            {can('client:update') && (
+              <Button variant="outline" onClick={() => setEditOpen(true)}>
+                <Pencil className="h-4 w-4" aria-hidden />
+                Editar
+              </Button>
+            )}
+            {can('client:delete') &&
+              (client.isActive ? (
+                <DeactivateClient clientId={client.id} />
+              ) : (
+                <ReactivateClient clientId={client.id} />
+              ))}
+          </div>
         </div>
       </div>
 
@@ -189,6 +209,67 @@ export function ClientDetailPage() {
 
       <ClientForm open={editOpen} onOpenChange={setEditOpen} client={client} />
     </div>
+  );
+}
+
+function DeactivateClient({ clientId }: { clientId: string }) {
+  const utils = trpc.useUtils();
+  const mutation = trpc.clients.remove.useMutation({
+    onSuccess: async () => {
+      await utils.clients.getById.invalidate({ id: clientId });
+      await utils.clients.list.invalidate();
+      toast.success('Cliente desactivado.');
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline">
+          <UserX className="h-4 w-4" aria-hidden />
+          Desactivar
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>¿Desactivar al cliente?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Dejará de aparecer en los listados, pero su historial se conserva. Puedes reactivarlo
+            cuando quieras.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction onClick={() => mutation.mutate({ id: clientId })}>
+            Desactivar
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function ReactivateClient({ clientId }: { clientId: string }) {
+  const utils = trpc.useUtils();
+  const mutation = trpc.clients.reactivate.useMutation({
+    onSuccess: async () => {
+      await utils.clients.getById.invalidate({ id: clientId });
+      await utils.clients.list.invalidate();
+      toast.success('Cliente reactivado.');
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  return (
+    <Button
+      variant="outline"
+      disabled={mutation.isPending}
+      onClick={() => mutation.mutate({ id: clientId })}
+    >
+      <RotateCcw className="h-4 w-4" aria-hidden />
+      {mutation.isPending ? 'Reactivando…' : 'Reactivar'}
+    </Button>
   );
 }
 

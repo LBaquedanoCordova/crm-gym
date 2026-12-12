@@ -27,6 +27,8 @@ export interface ClientMembershipView {
   discountType: DiscountType | null;
   discountPercent: number | null;
   frozenDaysUsed: number;
+  /** Fin de la ventana de pausa (null si no está congelada). */
+  frozenUntil: Date | null;
   createdAt: Date;
 }
 
@@ -64,14 +66,18 @@ export function toClientMembershipView(
     startDate: membership.startDate,
     endDate: membership.endDate,
     status: membership.status,
-    state: deriveMembershipState(now, membership.endDate, membership.status, {
-      graceDays: GRACE_PERIOD_DAYS,
-      upcomingDays: UPCOMING_EXPIRATION_DAYS,
-    }),
+    state: deriveMembershipState(
+      now,
+      membership.endDate,
+      membership.status,
+      { graceDays: GRACE_PERIOD_DAYS, upcomingDays: UPCOMING_EXPIRATION_DAYS },
+      membership.frozenUntil,
+    ),
     priceAgreed: Number(membership.priceAgreed),
     discountType: membership.discountType,
     discountPercent: membership.discountPercent == null ? null : Number(membership.discountPercent),
     frozenDaysUsed: membership.frozenDaysUsed,
+    frozenUntil: membership.frozenUntil,
     createdAt: membership.createdAt,
   };
 }

@@ -86,7 +86,7 @@ describe('Memberships (integración)', () => {
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
-  it('el congelamiento extiende el vencimiento por los días congelados', async () => {
+  it('congelar pausa la membresía (FROZEN + ventana) y extiende el vencimiento', async () => {
     const clientId = await newClient('10000002');
     const membership = await runWithTenant(tenantId, () =>
       memberships.assign(tenantId, userId, { clientId, planId }, false),
@@ -94,8 +94,40 @@ describe('Memberships (integración)', () => {
     const frozen = await runWithTenant(tenantId, () =>
       memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 5 }),
     );
+    expect(frozen.status).toBe('FROZEN');
+    expect(frozen.frozenUntil).not.toBeNull();
     expect(diffDays(frozen.endDate, membership.endDate)).toBe(5);
     expect(frozen.frozenDaysUsed).toBe(5);
+  });
+
+  it('no permite congelar una membresía ya congelada', async () => {
+    const clientId = await newClient('10000006');
+    const membership = await runWithTenant(tenantId, () =>
+      memberships.assign(tenantId, userId, { clientId, planId }, false),
+    );
+    await runWithTenant(tenantId, () =>
+      memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 2 }),
+    );
+    await expect(
+      runWithTenant(tenantId, () =>
+        memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 1 }),
+      ),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('reanudar devuelve la membresía a ACTIVE y limpia la ventana de pausa', async () => {
+    const clientId = await newClient('10000007');
+    const membership = await runWithTenant(tenantId, () =>
+      memberships.assign(tenantId, userId, { clientId, planId }, false),
+    );
+    await runWithTenant(tenantId, () =>
+      memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 3 }),
+    );
+    const resumed = await runWithTenant(tenantId, () =>
+      memberships.resume(tenantId, userId, membership.id),
+    );
+    expect(resumed.status).toBe('ACTIVE');
+    expect(resumed.frozenUntil).toBeNull();
   });
 
   it('rechaza congelar más del máximo por período (7 días)', async () => {

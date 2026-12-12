@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { DOCUMENT_TYPES, createClientSchema, documentTypeLabel } from '@crm-gym/shared';
@@ -44,7 +44,6 @@ function toDateInput(value: unknown): string {
 export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
   const isEdit = Boolean(client);
   const utils = trpc.useUtils();
-  const [isActive, setIsActive] = useState(client?.isActive ?? true);
 
   const {
     register,
@@ -68,7 +67,6 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
   // Reinicia el formulario cada vez que se abre con un cliente distinto.
   useEffect(() => {
     if (open) {
-      setIsActive(client?.isActive ?? true);
       reset({
         firstName: client?.firstName ?? '',
         lastName: client?.lastName ?? '',
@@ -101,7 +99,7 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
 
   const onSubmit = handleSubmit((values) => {
     if (client) {
-      updateMutation.mutate({ ...values, id: client.id, isActive });
+      updateMutation.mutate({ ...values, id: client.id });
     } else {
       createMutation.mutate(values);
     }
@@ -188,18 +186,6 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
               )}
             />
           </Field>
-
-          {isEdit && (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={(event) => setIsActive(event.target.checked)}
-                className="h-4 w-4 rounded border-[var(--color-input)]"
-              />
-              Cliente activo
-            </label>
-          )}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

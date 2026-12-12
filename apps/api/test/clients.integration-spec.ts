@@ -56,7 +56,7 @@ describe('Clients (integración)', () => {
     expect(created.accessCode).toBeTruthy();
 
     const result = await runWithTenant(tenantA, () =>
-      clients.search(tenantA, { query: 'Pérez', page: 1, pageSize: 20 }),
+      clients.search(tenantA, { query: 'Pérez', page: 1, pageSize: 20, includeInactive: false }),
     );
     expect(result.total).toBe(1);
     expect(result.items[0]?.id).toBe(created.id);
@@ -77,7 +77,7 @@ describe('Clients (integración)', () => {
 
   it('actualiza un cliente existente', async () => {
     const { items } = await runWithTenant(tenantA, () =>
-      clients.search(tenantA, { page: 1, pageSize: 20 }),
+      clients.search(tenantA, { page: 1, pageSize: 20, includeInactive: false }),
     );
     const id = items[0]!.id;
     const updated = await runWithTenant(tenantA, () =>
@@ -86,19 +86,40 @@ describe('Clients (integración)', () => {
     expect(updated.lastName).toBe('Gómez');
   });
 
-  it('elimina un cliente y audita la acción', async () => {
+  it('soft-delete: desactiva (fila persiste, oculta por defecto, visible con includeInactive) y audita', async () => {
     const created = await runWithTenant(tenantA, () =>
       clients.create(tenantA, userA, {
         ...baseClient,
         documentNumber: '87654321',
-        lastName: 'Borrar',
+        lastName: 'Inactivo',
       }),
     );
     await runWithTenant(tenantA, () => clients.remove(tenantA, userA, created.id));
 
+    // La fila sigue existiendo en la BD (no se borró), solo isActive=false.
+    const stillInDb = await owner.client.findUnique({ where: { id: created.id } });
+    expect(stillInDb?.isActive).toBe(false);
+
+    // Oculta en el listado por defecto…
+    const hidden = await runWithTenant(tenantA, () =>
+      clients.search(tenantA, { query: 'Inactivo', page: 1, pageSize: 20, includeInactive: false }),
+    );
+    expect(hidden.items.find((c) => c.id === created.id)).toBeUndefined();
+
+    // …pero visible al pedir inactivos.
+    const shown = await runWithTenant(tenantA, () =>
+      clients.search(tenantA, { query: 'Inactivo', page: 1, pageSize: 20, includeInactive: true }),
+    );
+    expect(shown.items.find((c) => c.id === created.id)).toBeTruthy();
+
     const audits = await owner.auditLog.findMany({
-      where: { tenantId: tenantA, action: 'client.delete', entityId: created.id },
+      where: { tenantId: tenantA, action: 'client.deactivate', entityId: created.id },
     });
     expect(audits).toHaveLength(1);
+
+    // Reactivación: vuelve a estar activa y a aparecer en el listado por defecto.
+    await runWithTenant(tenantA, () => clients.reactivate(tenantA, userA, created.id));
+    const reactivated = await owner.client.findUnique({ where: { id: created.id } });
+    expect(reactivated?.isActive).toBe(true);
   });
 });

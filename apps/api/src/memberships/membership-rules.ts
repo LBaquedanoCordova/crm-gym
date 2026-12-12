@@ -46,19 +46,26 @@ export interface DerivedStateOptions {
 }
 
 /**
- * Estado derivado de una membresía al momento `now` (no se almacena). Las
- * membresías FROZEN/CANCELLED mantienen su estado; para ACTIVE/EXPIRED se deriva
- * de la fecha de vencimiento: por vencer (dentro del umbral, incluido el último
- * día), en gracia (días posteriores dentro del período de gracia) o vencida.
+ * Estado derivado de una membresía al momento `now` (no se almacena). CANCELLED
+ * mantiene su estado. Una membresía FROZEN (pausa real) se considera congelada
+ * mientras `now < frozenUntil`; alcanzado `frozenUntil` se reanuda lógicamente y
+ * se deriva por fecha (auto-reanudación: el flip del estado almacenado lo hace la
+ * acción manual "Reanudar" o el job diario de Fase 3). Sin `frozenUntil` (pausa
+ * indefinida/legado) permanece FROZEN. Para el resto se deriva de la fecha de
+ * vencimiento: por vencer (dentro del umbral, incluido el último día), en gracia
+ * (días posteriores dentro del período de gracia) o vencida.
  */
 export function deriveMembershipState(
   now: Date,
   endDate: Date,
   status: MembershipStatus,
   { graceDays, upcomingDays }: DerivedStateOptions,
+  frozenUntil?: Date | null,
 ): MembershipDerivedState {
   if (status === 'CANCELLED') return 'CANCELLED';
-  if (status === 'FROZEN') return 'FROZEN';
+  if (status === 'FROZEN' && (frozenUntil == null || diffDays(now, frozenUntil) < 0)) {
+    return 'FROZEN';
+  }
 
   const daysUntilExpiry = diffDays(endDate, now);
   if (daysUntilExpiry > upcomingDays) return 'ACTIVE';
@@ -70,17 +77,23 @@ export function deriveMembershipState(
 export interface FreezeResult {
   newEndDate: Date;
   frozenDaysUsed: number;
+  /** Primer día en que la membresía vuelve a estar activa: `now + days`. */
+  frozenUntil: Date;
 }
 
 /**
- * Aplica un congelamiento: extiende el vencimiento por `days` días y acumula el
- * total usado en el período. Rechaza días no positivos o que superen el máximo.
+ * Aplica una pausa (congelamiento real): la membresía queda pausada desde `now`
+ * durante `days` días (vuelve a estar activa en `frozenUntil = now + days`) y su
+ * vencimiento se extiende por los mismos `days` (los días de pausa no se pierden).
+ * Acumula el total usado en el período. Rechaza días no positivos o que superen
+ * el máximo.
  */
 export function applyFreeze(
   endDate: Date,
   days: number,
   frozenDaysUsed: number,
   maxPerPeriod: number,
+  now: Date,
 ): FreezeResult {
   if (!Number.isInteger(days) || days < 1) {
     throw new Error('Los días a congelar deben ser un entero >= 1.');
@@ -89,7 +102,11 @@ export function applyFreeze(
   if (total > maxPerPeriod) {
     throw new Error(`El congelamiento supera el máximo de ${maxPerPeriod} días por período.`);
   }
-  return { newEndDate: addDays(endDate, days), frozenDaysUsed: total };
+  return {
+    newEndDate: addDays(endDate, days),
+    frozenDaysUsed: total,
+    frozenUntil: addDays(now, days),
+  };
 }
 
 export interface RenewalPeriod {

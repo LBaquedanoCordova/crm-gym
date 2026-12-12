@@ -208,6 +208,10 @@ model Membership {
   discountType    DiscountType?    @map("discount_type")
   discountPercent Decimal?         @map("discount_percent") @db.Decimal(5, 2)
   frozenDaysUsed  Int              @default(0) @map("frozen_days_used")
+  // Pausa real: primer día en que la membresía vuelve a estar activa. Mientras
+  // `today < frozen_until` el estado derivado es FROZEN; alcanzada esa fecha se
+  // reanuda lógicamente (el job diario de Fase 3 normaliza el estado almacenado).
+  frozenUntil     DateTime?        @map("frozen_until") @db.Date
   createdById     String?          @map("created_by_id") @db.Uuid
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")
