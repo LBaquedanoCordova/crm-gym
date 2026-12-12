@@ -4,7 +4,7 @@ import type { CreateUserInput, ResetUserPasswordInput, UpdateUserInput } from '@
 import { AuditService } from '../audit/audit.service.js';
 import { PasswordService } from '../auth/password.service.js';
 import { Prisma, type User, type UserRole } from '../prisma/client.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
 
 @Injectable()
 export class UsersService {
@@ -118,6 +118,11 @@ export class UsersService {
     }
     return this.prisma.withTenant(tenantId, async (tx) => {
       const user = await tx.user.update({ where: { id: target.id }, data: { isActive } });
+      // Al desactivar, corta de inmediato las sesiones vivas del usuario (su
+      // próximo refresh ya fallaría por isActive, pero esto no deja huecos).
+      if (!isActive) {
+        await this.revokeSessions(tx, target.id);
+      }
       await this.audit.record(
         {
           action: isActive ? 'user.activate' : 'user.deactivate',
@@ -165,6 +170,8 @@ export class UsersService {
     const passwordHash = await this.password.hash(input.password);
     await this.prisma.withTenant(tenantId, async (tx) => {
       await tx.user.update({ where: { id: target.id }, data: { passwordHash } });
+      // Revoca todas las sesiones vivas: una contraseña robada no sobrevive al reset.
+      await this.revokeSessions(tx, target.id);
       // Nunca se registra la contraseña en la auditoría, solo el hecho.
       await this.audit.record(
         {
@@ -175,6 +182,18 @@ export class UsersService {
         },
         tx,
       );
+    });
+  }
+
+  /**
+   * Revoca (en la misma transacción) todos los refresh tokens vivos de un usuario.
+   * Se usa al desactivar o resetear la contraseña: invalida de inmediato cualquier
+   * sesión abierta (incluida la de un atacante).
+   */
+  private revokeSessions(tx: TenantTx, userId: string): Promise<unknown> {
+    return tx.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
     });
   }
 

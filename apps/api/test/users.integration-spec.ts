@@ -121,4 +121,40 @@ describe('Users — anti-escalación de rol (integración)', () => {
       ),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
+
+  async function seedSession(userId: string): Promise<string> {
+    const token = await owner.refreshToken.create({
+      data: {
+        tenantId,
+        userId,
+        tokenHash: 'live-hash',
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    });
+    return token.id;
+  }
+
+  it('resetear la contraseña revoca las sesiones vivas del usuario', async () => {
+    const target = await runWithTenant(tenantId, () =>
+      users.create(tenantId, ownerUserId, 'OWNER', newUser({ role: 'RECEPTIONIST' })),
+    );
+    const sid = await seedSession(target.id);
+    await runWithTenant(tenantId, () =>
+      users.resetPassword(tenantId, ownerUserId, 'OWNER', { id: target.id, password: PASSWORD }),
+    );
+    const token = await owner.refreshToken.findUnique({ where: { id: sid } });
+    expect(token?.revokedAt).not.toBeNull();
+  });
+
+  it('desactivar un usuario revoca sus sesiones vivas', async () => {
+    const target = await runWithTenant(tenantId, () =>
+      users.create(tenantId, ownerUserId, 'OWNER', newUser({ role: 'RECEPTIONIST' })),
+    );
+    const sid = await seedSession(target.id);
+    await runWithTenant(tenantId, () =>
+      users.setActive(tenantId, ownerUserId, 'OWNER', target.id, false),
+    );
+    const token = await owner.refreshToken.findUnique({ where: { id: sid } });
+    expect(token?.revokedAt).not.toBeNull();
+  });
 });
