@@ -133,6 +133,7 @@ export function ClientsListPage() {
             caption="Lista de clientes"
             isLoading={isLoading}
             emptyMessage="No se encontraron clientes."
+            getRowLabel={(row) => `Ver ficha de ${row.firstName} ${row.lastName}`}
             onRowClick={(row) =>
               navigate({ to: '/clients/$clientId', params: { clientId: row.id } })
             }

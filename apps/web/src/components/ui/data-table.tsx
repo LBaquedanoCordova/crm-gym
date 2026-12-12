@@ -20,6 +20,8 @@ interface DataTableProps<TData> {
   emptyMessage?: string;
   isLoading?: boolean;
   onRowClick?: (row: TData) => void;
+  /** Nombre accesible de cada fila clicable (p. ej. "Ver ficha de Ana Vega"). */
+  getRowLabel?: (row: TData) => string;
 }
 
 /**
@@ -33,6 +35,7 @@ export function DataTable<TData>({
   emptyMessage = 'Sin resultados.',
   isLoading = false,
   onRowClick,
+  getRowLabel,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const table = useReactTable({
@@ -105,9 +108,23 @@ export function DataTable<TData>({
               <tr
                 key={row.id}
                 onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                onKeyDown={
+                  onRowClick
+                    ? (event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          onRowClick(row.original);
+                        }
+                      }
+                    : undefined
+                }
+                tabIndex={onRowClick ? 0 : undefined}
+                role={onRowClick ? 'button' : undefined}
+                aria-label={onRowClick ? getRowLabel?.(row.original) : undefined}
                 className={cn(
                   'border-b border-[var(--color-border)] last:border-0',
-                  onRowClick && 'cursor-pointer hover:bg-[var(--color-muted)]',
+                  onRowClick &&
+                    'cursor-pointer hover:bg-[var(--color-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring)]',
                 )}
               >
                 {row.getVisibleCells().map((cell) => (
