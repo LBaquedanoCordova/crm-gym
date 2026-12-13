@@ -187,6 +187,9 @@ function PaymentsTable({ payments }: { payments: CashPayment[] }) {
                     Cliente
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
+                    Cobró
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
                     Medio
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
@@ -209,6 +212,9 @@ function PaymentsTable({ payments }: { payments: CashPayment[] }) {
                       {formatTime(payment.createdAt)}
                     </td>
                     <td className="px-3 py-2">{payment.clientName ?? '—'}</td>
+                    <td className="px-3 py-2 text-[var(--color-muted-foreground)]">
+                      {payment.collectedByName ?? '—'}
+                    </td>
                     <td className="px-3 py-2">{payment.methodLabel}</td>
                     <td className="px-3 py-2">{formatCurrency(payment.amount)}</td>
                     <td className="px-3 py-2">

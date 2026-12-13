@@ -9,7 +9,7 @@ import {
   type Payment,
   type User,
 } from '../prisma/client.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
 import { computeArqueo, summarizeSession, type SessionSummary } from './cash-arqueo.js';
 
 type Actor = Pick<User, 'firstName' | 'lastName'> | null;
@@ -98,13 +98,26 @@ export class CashService {
     userId: string,
     input: CloseCashInput,
   ): Promise<CashRegisterSession> {
-    const open = await this.requireOpenSession(tenantId);
-    const summary = await this.buildSummary(tenantId, open);
-    const arqueo = computeArqueo(summary.expectedCash, input.countedCashAmount);
-
+    // Todo el cierre ocurre dentro de la transacción: se re-lee la caja abierta,
+    // se computa el arqueo sobre el mismo `tx` (sin ventana para cobros/egresos
+    // concurrentes) y se cierra con compare-and-set (OPEN → CLOSED) para que dos
+    // cierres simultáneos no se pisen.
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const session = await tx.cashRegisterSession.update({
-        where: { id: open.id },
+      const open = await tx.cashRegisterSession.findFirst({
+        where: { tenantId, status: 'OPEN' },
+      });
+      if (!open) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'No hay una caja abierta para cerrar.',
+        });
+      }
+
+      const summary = await this.buildSummary(tx, tenantId, open.id, open.openingAmount);
+      const arqueo = computeArqueo(summary.expectedCash, input.countedCashAmount);
+
+      const result = await tx.cashRegisterSession.updateMany({
+        where: { id: open.id, status: 'OPEN' },
         data: {
           status: 'CLOSED',
           closedById: userId,
@@ -115,11 +128,15 @@ export class CashService {
           closingNotes: input.notes ?? null,
         },
       });
+      if (result.count === 0) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'La caja ya fue cerrada.' });
+      }
+
       await this.audit.record(
         {
           action: 'cash.close',
           entity: 'cash_session',
-          entityId: session.id,
+          entityId: open.id,
           userId,
           metadata: {
             expectedCash: arqueo.expectedCash,
@@ -129,7 +146,7 @@ export class CashService {
         },
         tx,
       );
-      return session;
+      return tx.cashRegisterSession.findUniqueOrThrow({ where: { id: open.id } });
     });
   }
 
@@ -215,21 +232,24 @@ export class CashService {
   }
 
   // --- helpers --------------------------------------------------------------
+  /** Totales del turno calculados sobre la transacción de cierre (consistentes). */
   private async buildSummary(
+    tx: TenantTx,
     tenantId: string,
-    session: CashRegisterSession,
+    sessionId: string,
+    openingAmount: Prisma.Decimal,
   ): Promise<SessionSummary> {
     const [payments, expenses] = await Promise.all([
-      this.prisma.db.payment.findMany({
-        where: { tenantId, cashSessionId: session.id },
+      tx.payment.findMany({
+        where: { tenantId, cashSessionId: sessionId },
         select: { method: true, amount: true, status: true },
       }),
-      this.prisma.db.cashExpense.findMany({
-        where: { tenantId, cashSessionId: session.id },
+      tx.cashExpense.findMany({
+        where: { tenantId, cashSessionId: sessionId },
         select: { amount: true },
       }),
     ]);
-    return this.summaryFrom(session.openingAmount, payments, expenses);
+    return this.summaryFrom(openingAmount, payments, expenses);
   }
 
   private summaryFrom(

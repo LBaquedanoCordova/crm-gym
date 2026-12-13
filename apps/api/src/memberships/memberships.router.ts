@@ -1,11 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  assignMembershipSchema,
-  can,
-  freezeMembershipSchema,
-  membershipIdSchema,
-  renewMembershipSchema,
-} from '@crm-gym/shared';
+import { freezeMembershipSchema, membershipIdSchema } from '@crm-gym/shared';
 import { actionProcedure, router } from '../trpc/trpc.js';
 import { limaToday } from '../common/utils/time.js';
 import type { Membership } from '../prisma/client.js';
@@ -30,30 +24,12 @@ export class MembershipsRouter {
         return items.map((m) => toMembershipListItem(m, now));
       }),
 
-      assign: actionProcedure('membership:assign')
-        .input(assignMembershipSchema)
-        .mutation(async ({ ctx, input }) => {
-          const membership = await this.memberships.assign(
-            ctx.user.tenantId,
-            ctx.user.id,
-            input,
-            can(ctx.user.role, 'membership:discount'),
-          );
-          return summarize(membership);
-        }),
-
-      renew: actionProcedure('membership:renew')
-        .input(renewMembershipSchema)
-        .mutation(async ({ ctx, input }) => {
-          const membership = await this.memberships.renew(
-            ctx.user.tenantId,
-            ctx.user.id,
-            input,
-            can(ctx.user.role, 'membership:discount'),
-          );
-          return summarize(membership);
-        }),
-
+      // Nota: asignar/renovar una membresía NO se expone aquí. En Fase 2 la
+      // activación y la renovación son SIEMPRE un cobro atómico
+      // (`payments.collect`, que exige caja abierta y registra el pago + recibo
+      // en la misma transacción). Así se preserva la invariante "no hay
+      // membresía activa sin su pago". Las variantes internas `assignTx`/`renewTx`
+      // del servicio son las que usa el cobro.
       freeze: actionProcedure('membership:freeze')
         .input(freezeMembershipSchema)
         .mutation(async ({ ctx, input }) => {

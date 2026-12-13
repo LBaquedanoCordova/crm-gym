@@ -186,6 +186,14 @@ describe('Payments/Cash (integración)', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
+  it('cerrar una caja ya cerrada falla (no hay caja abierta)', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 0 }));
+    await expect(
+      runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 0 })),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
   it('RLS: otro tenant no ve cajas ni pagos', async () => {
     const other = await createTenantWithUser(owner, { slugPrefix: 'pay-x' });
     createdTenants.push(other.tenantId);

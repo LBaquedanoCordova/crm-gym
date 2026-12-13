@@ -142,3 +142,29 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
+
+/*
+ * Impresión del recibo interno: se oculta todo salvo el contenedor marcado
+ * `.receipt-print` (truco de visibility, robusto incluso con portales de Radix),
+ * que se posiciona en la hoja. En papel se fuerza texto negro sobre blanco.
+ */
+@media print {
+  body {
+    visibility: hidden;
+    background: #fff;
+  }
+
+  .receipt-print,
+  .receipt-print * {
+    visibility: visible;
+    color: #000;
+  }
+
+  .receipt-print {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    padding: 24px;
+  }
+}

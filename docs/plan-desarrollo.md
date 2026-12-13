@@ -243,6 +243,14 @@
 - **Estadísticas de asistencia con Recharts adelantadas a Fase 2:** gráficos de horas pico y frecuencia por día (agregación por hora/día en zona de Lima). El dashboard de KPIs del negocio sigue en Fase 3; aquí solo los charts de asistencia.
 - **Snapshot de estado al ingresar:** cada asistencia guarda el `derivedState` de la membresía en el momento del check-in y el `result` (`ALLOWED/GRACE/DENIED`), para trazabilidad.
 
+**Refinamientos adicionales de cierre (reforzado, sin deuda hacia Fase 3):**
+
+- **Invariante de cobro reforzada:** `memberships.assign`/`renew` dejan de exponerse como mutaciones tRPC; la activación y la renovación operativas son **siempre** un cobro atómico (`payments.collect`, que exige caja abierta). Se conservan las variantes internas `assignTx`/`renewTx` del servicio (las usa el cobro) y los métodos de servicio para los tests. Así ya no existe ninguna vía de API para crear una membresía activa sin su pago.
+- **Cierre de caja endurecido:** todo el cierre ocurre dentro de la transacción — se re-lee la caja abierta, se computa el arqueo sobre el mismo `tx` (sin ventana para cobros/egresos concurrentes) y se cierra con _compare-and-set_ (`OPEN → CLOSED`) para que dos cierres simultáneos no se pisen (el segundo falla con mensaje claro).
+- **Recibo interno imprimible:** el diálogo del recibo tras el cobro ahora ofrece **Imprimir** (área aislada con reglas `@media print`, sin dependencias nuevas). La boleta electrónica SUNAT sigue en Fase 4.
+- **Consistencia de design system:** el resultado del check-in (ALLOWED/GRACE/DENIED) usa los tokens semánticos (`success`/`warning`/`destructive`) en lugar de colores crudos de Tailwind, coherente con `Badge`/`StateBadge` y correcto en modo claro/oscuro (el color nunca es el único indicador: icono + texto).
+- **"Quién cobró" visible:** la tabla de cobros del turno abierto muestra la columna _Cobró_ (dato ya presente en la vista del pago), además del recibo y el historial.
+
 ---
 
 ### Fase 3: Communication + Reports/Dashboard

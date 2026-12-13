@@ -185,10 +185,25 @@ function ManualSearch({
   );
 }
 
+// Colores semánticos del design system (coherentes con Badge/StateBadge); el
+// warning usa su foreground en claro para mantener contraste AA. El color nunca
+// es el único indicador: cada resultado lleva icono + texto.
 const RESULT_STYLE: Record<string, { border: string; icon: typeof CheckCircle2; tone: string }> = {
-  ALLOWED: { border: 'border-green-500', icon: CheckCircle2, tone: 'text-green-600' },
-  GRACE: { border: 'border-amber-500', icon: UserCheck, tone: 'text-amber-600' },
-  DENIED: { border: 'border-red-500', icon: XCircle, tone: 'text-red-600' },
+  ALLOWED: {
+    border: 'border-[var(--color-success)]',
+    icon: CheckCircle2,
+    tone: 'text-[var(--color-success)]',
+  },
+  GRACE: {
+    border: 'border-[var(--color-warning)]',
+    icon: UserCheck,
+    tone: 'text-[var(--color-warning-foreground)] dark:text-[var(--color-warning)]',
+  },
+  DENIED: {
+    border: 'border-[var(--color-destructive)]',
+    icon: XCircle,
+    tone: 'text-[var(--color-destructive)]',
+  },
 };
 
 function CandidateCard({

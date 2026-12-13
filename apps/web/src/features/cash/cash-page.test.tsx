@@ -65,4 +65,42 @@ describe('CashPage', () => {
     // Esperado = apertura(100) + efectivo(50) − egresos(10) = 140.
     expect(screen.getByText(/140/)).toBeInTheDocument();
   });
+
+  it('muestra quién cobró en los cobros del turno', () => {
+    currentQuery.data = {
+      session: { id: 's-1', openedAt: new Date('2026-12-12T08:00:00Z'), openedByName: 'Ana' },
+      summary: {
+        openingAmount: 0,
+        totalsByMethod: { CASH: 100, YAPE: 0, PLIN: 0 },
+        totalCollected: 100,
+        cashCollected: 100,
+        digitalCollected: 0,
+        totalExpenses: 0,
+        expectedCash: 100,
+      },
+      payments: [
+        {
+          id: 'p-1',
+          receiptNumber: 1,
+          amount: 100,
+          method: 'CASH',
+          methodLabel: 'Efectivo',
+          status: 'COMPLETED',
+          clientId: 'c-1',
+          clientName: 'Carlos Ramírez',
+          planName: 'Mensual',
+          collectedByName: 'Rosa Recepción',
+          voidedByName: null,
+          voidReason: null,
+          voidedAt: null,
+          createdAt: new Date('2026-12-12T09:00:00Z'),
+        },
+      ],
+      expenses: [],
+    };
+    render(<CashPage />);
+
+    expect(screen.getByRole('columnheader', { name: 'Cobró' })).toBeInTheDocument();
+    expect(screen.getByText('Rosa Recepción')).toBeInTheDocument();
+  });
 });
