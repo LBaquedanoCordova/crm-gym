@@ -61,6 +61,38 @@ enum DiscountType {
   STUDENT
 }
 
+/// Medio de pago presencial (Fase 2): efectivo o billeteras Yape/Plin.
+enum PaymentMethod {
+  CASH
+  YAPE
+  PLIN
+}
+
+/// Estado de un pago: registrado o anulado (corrección auditada, sin devolución).
+enum PaymentStatus {
+  COMPLETED
+  VOIDED
+}
+
+/// Estado del turno de caja: abierto (en curso) o cerrado (arqueado).
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+/// Método de registro de ingreso al local: búsqueda manual o lector de QR.
+enum AttendanceMethod {
+  MANUAL
+  QR
+}
+
+/// Resultado de la validación de acceso al ingresar (vigente / gracia / bloqueado).
+enum AccessResult {
+  ALLOWED
+  GRACE
+  DENIED
+}
+
 /// Gimnasio-cliente del CRM. Tabla de registro (sin RLS): el slug se resuelve
 /// antes de autenticar. Las escrituras ocurren vía rol owner (seed / onboarding).
 model Tenant {
@@ -77,6 +109,10 @@ model Tenant {
   membershipPlans   MembershipPlan[]
   memberships       Membership[]
   membershipFreezes MembershipFreeze[]
+  cashSessions      CashRegisterSession[]
+  payments          Payment[]
+  cashExpenses      CashExpense[]
+  attendances       Attendance[]
 
   @@map("tenants")
 }
@@ -94,11 +130,17 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  refreshTokens      RefreshToken[]
-  auditLogs          AuditLog[]
-  createdMemberships Membership[]       @relation("MembershipCreatedBy")
-  createdFreezes     MembershipFreeze[] @relation("FreezeCreatedBy")
+  tenant              Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  refreshTokens       RefreshToken[]
+  auditLogs           AuditLog[]
+  createdMemberships  Membership[]          @relation("MembershipCreatedBy")
+  createdFreezes      MembershipFreeze[]    @relation("FreezeCreatedBy")
+  openedCashSessions  CashRegisterSession[] @relation("CashOpenedBy")
+  closedCashSessions  CashRegisterSession[] @relation("CashClosedBy")
+  collectedPayments   Payment[]             @relation("PaymentCollectedBy")
+  voidedPayments      Payment[]             @relation("PaymentVoidedBy")
+  createdExpenses     CashExpense[]         @relation("ExpenseCreatedBy")
+  recordedAttendances Attendance[]          @relation("AttendanceRecordedBy")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -163,6 +205,8 @@ model Client {
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   memberships Membership[]
+  payments    Payment[]
+  attendances Attendance[]
 
   @@unique([tenantId, documentType, documentNumber])
   @@unique([tenantId, accessCode])
@@ -219,8 +263,10 @@ model Membership {
   tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   client    Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
   plan      MembershipPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
-  createdBy User?              @relation("MembershipCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  freezes   MembershipFreeze[]
+  createdBy   User?              @relation("MembershipCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  freezes     MembershipFreeze[]
+  payments    Payment[]
+  attendances Attendance[]
 
   @@index([tenantId])
   @@index([tenantId, clientId])
@@ -247,4 +293,122 @@ model MembershipFreeze {
   @@index([tenantId])
   @@index([tenantId, membershipId])
   @@map("membership_freezes")
+}
+
+/// Turno de caja (Fase 2): apertura con monto inicial, movimientos del día y
+/// cierre/arqueo. Regla de negocio: una sola caja OPEN por tenant (índice único
+/// parcial `one_open_cash_session`, ver migración RLS). Tenant-scoped (RLS).
+model CashRegisterSession {
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  status             CashSessionStatus @default(OPEN)
+  openingAmount      Decimal           @map("opening_amount") @db.Decimal(10, 2)
+  openedById         String?           @map("opened_by_id") @db.Uuid
+  openedAt           DateTime          @default(now()) @map("opened_at")
+  openingNotes       String?           @map("opening_notes")
+  // Monto de efectivo físico contado al cerrar y esperado calculado (arqueo).
+  countedCashAmount  Decimal?          @map("counted_cash_amount") @db.Decimal(10, 2)
+  expectedCashAmount Decimal?          @map("expected_cash_amount") @db.Decimal(10, 2)
+  difference         Decimal?          @db.Decimal(10, 2)
+  closedById         String?           @map("closed_by_id") @db.Uuid
+  closedAt           DateTime?         @map("closed_at")
+  closingNotes       String?           @map("closing_notes")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  openedBy User?         @relation("CashOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
+  closedBy User?         @relation("CashClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  payments Payment[]
+  expenses CashExpense[]
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, openedAt])
+  @@map("cash_register_sessions")
+}
+
+/// Pago presencial registrado en caja (Fase 2). Activa/extiende una membresía y
+/// genera un recibo interno no tributario con correlativo por tenant. La
+/// anulación (VOIDED) es una corrección auditada: no devuelve dinero ni genera
+/// egreso, solo deja de contar en el arqueo. Tenant-scoped (RLS).
+model Payment {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  cashSessionId String        @map("cash_session_id") @db.Uuid
+  clientId      String?       @map("client_id") @db.Uuid
+  membershipId  String?       @map("membership_id") @db.Uuid
+  amount        Decimal       @db.Decimal(10, 2)
+  method        PaymentMethod
+  status        PaymentStatus @default(COMPLETED)
+  // Correlativo del recibo interno, único por tenant (ver índice).
+  receiptNumber Int           @map("receipt_number")
+  collectedById String?       @map("collected_by_id") @db.Uuid
+  voidedById    String?       @map("voided_by_id") @db.Uuid
+  voidedAt      DateTime?     @map("voided_at")
+  voidReason    String?       @map("void_reason")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cashSession CashRegisterSession @relation(fields: [cashSessionId], references: [id], onDelete: Cascade)
+  client      Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  membership  Membership?         @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  collectedBy User?               @relation("PaymentCollectedBy", fields: [collectedById], references: [id], onDelete: SetNull)
+  voidedBy    User?               @relation("PaymentVoidedBy", fields: [voidedById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, receiptNumber])
+  @@index([tenantId])
+  @@index([tenantId, cashSessionId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, createdAt])
+  @@map("payments")
+}
+
+/// Egreso de caja (Fase 2): salida real de efectivo del turno (p. ej. una
+/// compra). Independiente de la anulación de pagos. Tenant-scoped (RLS).
+model CashExpense {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  cashSessionId String   @map("cash_session_id") @db.Uuid
+  amount        Decimal  @db.Decimal(10, 2)
+  reason        String
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cashSession CashRegisterSession @relation(fields: [cashSessionId], references: [id], onDelete: Cascade)
+  createdBy   User?               @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, cashSessionId])
+  @@map("cash_expenses")
+}
+
+/// Registro de asistencia/ingreso al local (Fase 2). Guarda el resultado de la
+/// validación de vigencia y un snapshot del estado derivado al ingresar. El
+/// timestamp con hora alimenta las estadísticas de horas pico. Tenant-scoped (RLS).
+model Attendance {
+  id           String           @id @default(uuid()) @db.Uuid
+  tenantId     String           @map("tenant_id") @db.Uuid
+  clientId     String           @map("client_id") @db.Uuid
+  membershipId String?          @map("membership_id") @db.Uuid
+  checkedInAt  DateTime         @default(now()) @map("checked_in_at")
+  method       AttendanceMethod @default(MANUAL)
+  result       AccessResult
+  // Estado derivado de la membresía al ingresar (incluye NONE sin membresía);
+  // snapshot textual, no un enum de estado almacenado.
+  derivedState String           @map("derived_state")
+  recordedById String?          @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client     Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  membership Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  recordedBy User?       @relation("AttendanceRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, checkedInAt])
+  @@index([tenantId, clientId, checkedInAt])
+  @@map("attendances")
 }

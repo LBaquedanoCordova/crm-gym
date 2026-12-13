@@ -1,0 +1,199 @@
+import { Test } from '@nestjs/testing';
+import { AppConfigModule } from '../src/config/config.module.js';
+import { PrismaModule } from '../src/prisma/prisma.module.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { AuditModule } from '../src/audit/audit.module.js';
+import { ClientsModule } from '../src/clients/clients.module.js';
+import { ClientsService } from '../src/clients/clients.service.js';
+import { MembershipsModule } from '../src/memberships/memberships.module.js';
+import { PlansService } from '../src/memberships/plans.service.js';
+import { PaymentsModule } from '../src/payments/payments.module.js';
+import { CashService } from '../src/payments/cash.service.js';
+import { PaymentsService } from '../src/payments/payments.service.js';
+import { runWithTenant } from '../src/prisma/tenant-context.js';
+import { createOwnerClient, createTenantWithUser, cleanupTenants } from './helpers/tenant.js';
+
+/**
+ * Integración de Caja/Pagos contra Postgres real: cobro atómico (activa la
+ * membresía + recibo), caja obligatoria, arqueo que cuadra, anulación que deja
+ * de contar y aislamiento RLS.
+ */
+describe('Payments/Cash (integración)', () => {
+  const owner = createOwnerClient();
+  const createdTenants: string[] = [];
+  let cash: CashService;
+  let payments: PaymentsService;
+  let plans: PlansService;
+  let clients: ClientsService;
+  let prisma: PrismaService;
+  let tenantId = '';
+  let userId = '';
+  let planId = '';
+  let docSeq = 20_000_000;
+
+  async function newClient(): Promise<string> {
+    const documentNumber = String(++docSeq);
+    const client = await runWithTenant(tenantId, () =>
+      clients.create(tenantId, userId, {
+        firstName: 'Socio',
+        lastName: documentNumber,
+        documentType: 'DNI',
+        documentNumber,
+      }),
+    );
+    return client.id;
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppConfigModule,
+        PrismaModule,
+        AuditModule,
+        ClientsModule,
+        MembershipsModule,
+        PaymentsModule,
+      ],
+    }).compile();
+    await moduleRef.init();
+    cash = moduleRef.get(CashService);
+    payments = moduleRef.get(PaymentsService);
+    plans = moduleRef.get(PlansService);
+    clients = moduleRef.get(ClientsService);
+    prisma = moduleRef.get(PrismaService);
+
+    const t = await createTenantWithUser(owner, { slugPrefix: 'pay' });
+    tenantId = t.tenantId;
+    userId = t.userId;
+    createdTenants.push(t.tenantId);
+
+    const plan = await runWithTenant(tenantId, () =>
+      plans.create(tenantId, userId, {
+        name: 'Mensual',
+        kind: 'TIME_BASED',
+        durationDays: 30,
+        price: 100,
+        isActive: true,
+      }),
+    );
+    planId = plan.id;
+  });
+
+  afterAll(async () => {
+    await cleanupTenants(owner, createdTenants);
+    await owner.$disconnect();
+  });
+
+  it('exige una caja abierta para cobrar', async () => {
+    const clientId = await newClient();
+    await expect(
+      runWithTenant(tenantId, () =>
+        payments.collect(
+          tenantId,
+          userId,
+          { operation: 'ASSIGN', clientId, planId, method: 'CASH' },
+          false,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('abre caja, cobra (activa membresía + recibo), rechaza segunda apertura y el arqueo cuadra', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 100 }));
+
+    await expect(
+      runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 50 })),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    const clientId = await newClient();
+    const payment = await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        { operation: 'ASSIGN', clientId, planId, method: 'CASH' },
+        false,
+      ),
+    );
+    expect(payment.receiptNumber).toBeGreaterThan(0);
+    expect(Number(payment.amount)).toBe(100);
+
+    // La membresía quedó activa.
+    const membership = await runWithTenant(tenantId, () =>
+      prisma.db.membership.findFirst({ where: { clientId } }),
+    );
+    expect(membership?.status).toBe('ACTIVE');
+
+    await runWithTenant(tenantId, () =>
+      cash.registerExpense(tenantId, userId, { amount: 30, reason: 'Compra de agua' }),
+    );
+
+    const summary = await runWithTenant(tenantId, () => cash.currentSummary(tenantId));
+    // esperado = apertura(100) + efectivo(100) − egreso(30)
+    expect(summary?.summary.expectedCash).toBe(170);
+
+    const closed = await runWithTenant(tenantId, () =>
+      cash.close(tenantId, userId, { countedCashAmount: 170 }),
+    );
+    expect(closed.status).toBe('CLOSED');
+    expect(Number(closed.difference)).toBe(0);
+  });
+
+  it('un pago anulado deja de contar en el arqueo', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const clientId = await newClient();
+    const payment = await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        { operation: 'ASSIGN', clientId, planId, method: 'CASH' },
+        false,
+      ),
+    );
+
+    let summary = await runWithTenant(tenantId, () => cash.currentSummary(tenantId));
+    expect(summary?.summary.expectedCash).toBe(100);
+
+    await runWithTenant(tenantId, () =>
+      payments.void(tenantId, userId, { paymentId: payment.id, reason: 'Monto equivocado' }),
+    );
+
+    summary = await runWithTenant(tenantId, () => cash.currentSummary(tenantId));
+    expect(summary?.summary.expectedCash).toBe(0);
+
+    const closed = await runWithTenant(tenantId, () =>
+      cash.close(tenantId, userId, { countedCashAmount: 0 }),
+    );
+    expect(Number(closed.difference)).toBe(0);
+  });
+
+  it('no permite anular un pago de una caja ya cerrada', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const clientId = await newClient();
+    const payment = await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        { operation: 'ASSIGN', clientId, planId, method: 'CASH' },
+        false,
+      ),
+    );
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 100 }));
+
+    await expect(
+      runWithTenant(tenantId, () =>
+        payments.void(tenantId, userId, { paymentId: payment.id, reason: 'Tarde' }),
+      ),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('RLS: otro tenant no ve cajas ni pagos', async () => {
+    const other = await createTenantWithUser(owner, { slugPrefix: 'pay-x' });
+    createdTenants.push(other.tenantId);
+    const [sessions, otherPayments] = await Promise.all([
+      runWithTenant(other.tenantId, () => prisma.db.cashRegisterSession.findMany()),
+      runWithTenant(other.tenantId, () => prisma.db.payment.findMany()),
+    ]);
+    expect(sessions).toHaveLength(0);
+    expect(otherPayments).toHaveLength(0);
+  });
+});

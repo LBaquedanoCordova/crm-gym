@@ -10,6 +10,8 @@ export * from './auth/login.schema.js';
 export * from './domain/roles.js';
 export * from './domain/document-types.js';
 export * from './domain/membership.js';
+export * from './domain/payments.js';
+export * from './domain/access.js';
 
 // Autorización (matriz RBAC compartida back/front)
 export * from './authz/permissions.js';
@@ -20,3 +22,8 @@ export * from './clients/client.schema.js';
 export * from './memberships/plan.schema.js';
 export * from './memberships/membership.schema.js';
 export * from './users/user.schema.js';
+
+// Contratos por módulo (Fase 2)
+export * from './payments/payment.schema.js';
+export * from './payments/cash.schema.js';
+export * from './access/access.schema.js';

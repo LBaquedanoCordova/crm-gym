@@ -181,7 +181,9 @@
 
 ---
 
-### Fase 2: Payments/Cash + Access/Attendance
+### Fase 2: Payments/Cash + Access/Attendance — ✅ Completa
+
+> **Estado (2026-12-12):** completa y verificada. Build, lint, typecheck, tests unit y de integración (RLS + flujos de caja/acceso) en verde. Ver "Refinamientos aplicados al cierre" al final de esta sección.
 
 **Alcance:**
 
@@ -229,6 +231,17 @@
 - El ingreso valida la vigencia y registra la asistencia (fecha/hora).
 - Si el cliente está vencido, se muestra alerta; dentro del período de gracia, recepción decide.
 - El riesgo de abandono detecta clientes sin asistir 7 días.
+
+**Refinamientos aplicados al cierre:**
+
+- **Cobro atómico unificado:** asignar/renovar membresía + registrar pago + generar recibo ocurren en **una sola transacción** (`PaymentsService.collect` sobre `withTenant`), exigiendo caja abierta. `MembershipsService` expone variantes `assignTx`/`renewTx` que reciben la transacción; los métodos públicos de Fase 1 siguen intactos. Evita membresías activas sin su pago (o pagos huérfanos) ante un fallo intermedio.
+- **Anulación ≠ egreso:** la **anulación** (void) de un pago mal registrado es una corrección auditada (`COMPLETED → VOIDED`): no devuelve dinero ni crea un egreso, simplemente ese pago deja de contar en el arqueo (solo suman los `COMPLETED`). El **egreso** es una salida real de efectivo, independiente. Ambos son de owner/admin.
+- **Una sola caja abierta por tenant:** garantizado en BD con índice único parcial `one_open_cash_session (tenant_id) WHERE status='OPEN'`; abrir una segunda caja se rechaza.
+- **Recibo interno correlativo:** `receiptNumber` correlativo por tenant (`@@unique([tenantId, receiptNumber])`), asignado dentro de la transacción del cobro (no tributario; la boleta electrónica SUNAT sigue en Fase 4).
+- **Check-in por código (QR) tipo teclado:** el ingreso acepta `accessCode` (lector QR que actúa como teclado, o tecleo manual) **o** búsqueda por nombre/documento; no requiere cámara (hardware opcional del negocio).
+- **Egresos y anulación solo owner/admin; caja operada por recepción:** recepción abre/cierra caja y cobra, pero no registra egresos ni anula pagos (acciones RBAC nuevas: `cash:read/open/close/expense`, `payment:read/collect/void`, `access:read/checkin`, `attendance:read`).
+- **Estadísticas de asistencia con Recharts adelantadas a Fase 2:** gráficos de horas pico y frecuencia por día (agregación por hora/día en zona de Lima). El dashboard de KPIs del negocio sigue en Fase 3; aquí solo los charts de asistencia.
+- **Snapshot de estado al ingresar:** cada asistencia guarda el `derivedState` de la membresía en el momento del check-in y el `result` (`ALLOWED/GRACE/DENIED`), para trazabilidad.
 
 ---
 

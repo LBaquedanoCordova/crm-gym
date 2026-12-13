@@ -1,6 +1,16 @@
 import { Link } from '@tanstack/react-router';
 import type { Action } from '@crm-gym/shared';
-import { ClipboardList, CreditCard, Dumbbell, UserCog, Users } from 'lucide-react';
+import {
+  BarChart3,
+  ClipboardList,
+  CreditCard,
+  Dumbbell,
+  ScanLine,
+  UserCheck,
+  UserCog,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { trpc } from '@/lib/trpc';
 import { useCan } from '@/features/auth/use-can';
@@ -27,6 +37,34 @@ const QUICK_LINKS: readonly QuickLink[] = [
     description: 'Activas, por vencer y vencidas de un vistazo.',
     icon: Dumbbell,
     action: 'membership:read',
+  },
+  {
+    to: '/checkin',
+    label: 'Ingreso',
+    description: 'Valida la vigencia y registra la asistencia.',
+    icon: ScanLine,
+    action: 'access:checkin',
+  },
+  {
+    to: '/cash',
+    label: 'Caja',
+    description: 'Abre el turno, cobra, registra egresos y cierra.',
+    icon: Wallet,
+    action: 'cash:read',
+  },
+  {
+    to: '/follow-up',
+    label: 'Seguimiento',
+    description: 'Por vencer, morosos y riesgo de abandono.',
+    icon: UserCheck,
+    action: 'attendance:read',
+  },
+  {
+    to: '/attendance',
+    label: 'Estadísticas',
+    description: 'Horas pico y frecuencia de ingreso.',
+    icon: BarChart3,
+    action: 'attendance:read',
   },
   {
     to: '/plans',

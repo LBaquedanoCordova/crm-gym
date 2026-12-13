@@ -3,13 +3,14 @@ import { TRPCError } from '@trpc/server';
 import {
   MAX_FREEZE_DAYS_PER_PERIOD,
   type AssignMembershipInput,
+  type DiscountType,
   type FreezeMembershipInput,
   type RenewMembershipInput,
 } from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { limaToday } from '../common/utils/time.js';
 import { Prisma, type Client, type Membership, type MembershipPlan } from '../prisma/client.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
 import {
   addDays,
   applyDiscount,
@@ -19,6 +20,27 @@ import {
 } from './membership-rules.js';
 
 type MembershipWithRelations = Membership & { plan: MembershipPlan; client: Client };
+
+/** Datos calculados (pre-transacción) para asignar una membresía. */
+export interface PreparedAssign {
+  plan: MembershipPlan;
+  clientId: string;
+  startDate: Date;
+  endDate: Date;
+  priceAgreed: number;
+  discountType: DiscountType | null;
+  discountPercent: number | null;
+}
+
+/** Datos calculados (pre-transacción) para renovar una membresía. */
+export interface PreparedRenew {
+  membership: Membership;
+  plan: MembershipPlan;
+  endDate: Date;
+  priceAgreed: number;
+  discountType: DiscountType | null;
+  discountPercent: number | null;
+}
 
 @Injectable()
 export class MembershipsService {
@@ -42,54 +64,11 @@ export class MembershipsService {
     input: AssignMembershipInput,
     canDiscount: boolean,
   ): Promise<Membership> {
-    const plan = await this.getActivePlan(tenantId, input.planId);
-    await this.ensureClientExists(tenantId, input.clientId);
-    this.assertDiscountAllowed(input.discountType, input.discountPercent, canDiscount);
-
-    const startDate = addDays(input.startDate ?? limaToday(), 0);
-    const endDate = computeEndDate(startDate, plan.durationDays);
-    const priceAgreed = applyDiscount(Number(plan.price), input.discountPercent);
-
+    const prepared = await this.prepareAssign(tenantId, input, canDiscount);
     try {
-      return await this.prisma.withTenant(tenantId, async (tx) => {
-        const active = await tx.membership.findFirst({
-          where: { clientId: input.clientId, status: { in: ['ACTIVE', 'FROZEN'] } },
-          select: { id: true },
-        });
-        if (active) {
-          throw new TRPCError({
-            code: 'CONFLICT',
-            message: 'El cliente ya tiene una membresía activa.',
-          });
-        }
-        const membership = await tx.membership.create({
-          data: {
-            tenantId,
-            clientId: input.clientId,
-            planId: plan.id,
-            startDate,
-            endDate,
-            status: 'ACTIVE',
-            priceAgreed: new Prisma.Decimal(priceAgreed),
-            discountType: input.discountType ?? null,
-            discountPercent:
-              input.discountPercent == null ? null : new Prisma.Decimal(input.discountPercent),
-            frozenDaysUsed: 0,
-            createdById: userId,
-          },
-        });
-        await this.audit.record(
-          {
-            action: 'membership.assign',
-            entity: 'membership',
-            entityId: membership.id,
-            userId,
-            metadata: { clientId: input.clientId, planId: plan.id, endDate: endDate.toISOString() },
-          },
-          tx,
-        );
-        return membership;
-      });
+      return await this.prisma.withTenant(tenantId, (tx) =>
+        this.assignTx(tx, tenantId, userId, prepared),
+      );
     } catch (error) {
       throw this.translateActiveConflict(error);
     }
@@ -101,6 +80,96 @@ export class MembershipsService {
     input: RenewMembershipInput,
     canDiscount: boolean,
   ): Promise<Membership> {
+    const prepared = await this.prepareRenew(tenantId, input, canDiscount);
+    return this.prisma.withTenant(tenantId, (tx) => this.renewTx(tx, tenantId, userId, prepared));
+  }
+
+  // --- Variantes transaccionales (compartidas con el cobro atómico) ---------
+
+  /** Validación y cálculo previos a asignar (sin tocar la BD de forma atómica). */
+  async prepareAssign(
+    tenantId: string,
+    input: AssignMembershipInput,
+    canDiscount: boolean,
+  ): Promise<PreparedAssign> {
+    const plan = await this.getActivePlan(tenantId, input.planId);
+    await this.ensureClientExists(tenantId, input.clientId);
+    this.assertDiscountAllowed(input.discountType, input.discountPercent, canDiscount);
+
+    const startDate = addDays(input.startDate ?? limaToday(), 0);
+    const endDate = computeEndDate(startDate, plan.durationDays);
+    const priceAgreed = applyDiscount(Number(plan.price), input.discountPercent);
+    return {
+      plan,
+      clientId: input.clientId,
+      startDate,
+      endDate,
+      priceAgreed,
+      discountType: input.discountType ?? null,
+      discountPercent: input.discountPercent ?? null,
+    };
+  }
+
+  /**
+   * Crea la membresía dentro de una transacción provista (reforzando "una sola
+   * activa por cliente") y audita en la misma tx. Lo usan tanto `assign` como el
+   * cobro atómico (`PaymentsService.collect`).
+   */
+  async assignTx(
+    tx: TenantTx,
+    tenantId: string,
+    userId: string,
+    prepared: PreparedAssign,
+  ): Promise<Membership> {
+    const active = await tx.membership.findFirst({
+      where: { clientId: prepared.clientId, status: { in: ['ACTIVE', 'FROZEN'] } },
+      select: { id: true },
+    });
+    if (active) {
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'El cliente ya tiene una membresía activa.',
+      });
+    }
+    const membership = await tx.membership.create({
+      data: {
+        tenantId,
+        clientId: prepared.clientId,
+        planId: prepared.plan.id,
+        startDate: prepared.startDate,
+        endDate: prepared.endDate,
+        status: 'ACTIVE',
+        priceAgreed: new Prisma.Decimal(prepared.priceAgreed),
+        discountType: prepared.discountType,
+        discountPercent:
+          prepared.discountPercent == null ? null : new Prisma.Decimal(prepared.discountPercent),
+        frozenDaysUsed: 0,
+        createdById: userId,
+      },
+    });
+    await this.audit.record(
+      {
+        action: 'membership.assign',
+        entity: 'membership',
+        entityId: membership.id,
+        userId,
+        metadata: {
+          clientId: prepared.clientId,
+          planId: prepared.plan.id,
+          endDate: prepared.endDate.toISOString(),
+        },
+      },
+      tx,
+    );
+    return membership;
+  }
+
+  /** Validación y cálculo previos a renovar. */
+  async prepareRenew(
+    tenantId: string,
+    input: RenewMembershipInput,
+    canDiscount: boolean,
+  ): Promise<PreparedRenew> {
     const membership = await this.getMembership(tenantId, input.membershipId);
     if (membership.status === 'CANCELLED') {
       throw new TRPCError({
@@ -113,37 +182,51 @@ export class MembershipsService {
 
     const { endDate } = computeRenewal(membership.endDate, limaToday(), plan.durationDays);
     const priceAgreed = applyDiscount(Number(plan.price), input.discountPercent);
+    return {
+      membership,
+      plan,
+      endDate,
+      priceAgreed,
+      discountType: input.discountType ?? null,
+      discountPercent: input.discountPercent ?? null,
+    };
+  }
 
-    return this.prisma.withTenant(tenantId, async (tx) => {
-      const updated = await tx.membership.update({
-        where: { id: membership.id },
-        data: {
-          planId: plan.id,
-          endDate,
-          status: 'ACTIVE',
-          priceAgreed: new Prisma.Decimal(priceAgreed),
-          discountType: input.discountType ?? null,
-          discountPercent:
-            input.discountPercent == null ? null : new Prisma.Decimal(input.discountPercent),
-          frozenDaysUsed: 0, // nuevo período: se reinicia el presupuesto de congelamiento
-        },
-      });
-      await this.audit.record(
-        {
-          action: 'membership.renew',
-          entity: 'membership',
-          entityId: updated.id,
-          userId,
-          metadata: {
-            planId: plan.id,
-            previousEndDate: membership.endDate.toISOString(),
-            newEndDate: endDate.toISOString(),
-          },
-        },
-        tx,
-      );
-      return updated;
+  /** Renueva dentro de una transacción provista y audita en la misma tx. */
+  async renewTx(
+    tx: TenantTx,
+    _tenantId: string,
+    userId: string,
+    prepared: PreparedRenew,
+  ): Promise<Membership> {
+    const updated = await tx.membership.update({
+      where: { id: prepared.membership.id },
+      data: {
+        planId: prepared.plan.id,
+        endDate: prepared.endDate,
+        status: 'ACTIVE',
+        priceAgreed: new Prisma.Decimal(prepared.priceAgreed),
+        discountType: prepared.discountType,
+        discountPercent:
+          prepared.discountPercent == null ? null : new Prisma.Decimal(prepared.discountPercent),
+        frozenDaysUsed: 0, // nuevo período: se reinicia el presupuesto de congelamiento
+      },
     });
+    await this.audit.record(
+      {
+        action: 'membership.renew',
+        entity: 'membership',
+        entityId: updated.id,
+        userId,
+        metadata: {
+          planId: prepared.plan.id,
+          previousEndDate: prepared.membership.endDate.toISOString(),
+          newEndDate: prepared.endDate.toISOString(),
+        },
+      },
+      tx,
+    );
+    return updated;
   }
 
   async freeze(

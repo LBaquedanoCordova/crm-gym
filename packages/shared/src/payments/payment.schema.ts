@@ -1,0 +1,80 @@
+import { z } from 'zod';
+import { DISCOUNT_TYPES } from '../domain/membership.js';
+import { COLLECT_OPERATIONS, PAYMENT_METHODS } from '../domain/payments.js';
+import { optionalText } from '../internal/zod.js';
+
+/**
+ * Contratos del cobro en caja. El cobro es atómico: activa (ASSIGN) o extiende
+ * (RENEW) una membresía y registra el pago con su recibo interno en una sola
+ * transacción (requiere caja abierta). Los descuentos solo los aplican
+ * owner/admin (se valida el permiso `membership:discount` en el backend).
+ */
+
+const discountType = z.enum(DISCOUNT_TYPES, { message: 'Tipo de descuento inválido.' });
+const discountPercent = z
+  .number()
+  .min(0, 'El descuento no puede ser negativo.')
+  .max(100, 'El descuento no puede superar el 100%.');
+const method = z.enum(PAYMENT_METHODS, { message: 'Medio de pago inválido.' });
+
+/** Si se indica un tipo de descuento, el porcentaje debe ser > 0 (y viceversa). */
+function enforceDiscountPair(
+  data: { discountType?: string; discountPercent?: number },
+  ctx: z.RefinementCtx,
+): void {
+  const hasType = data.discountType != null;
+  const hasPercent = data.discountPercent != null && data.discountPercent > 0;
+  if (hasType && !hasPercent) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['discountPercent'],
+      message: 'Indica el porcentaje de descuento.',
+    });
+  }
+  if (hasPercent && !hasType) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['discountType'],
+      message: 'Indica el tipo de descuento.',
+    });
+  }
+}
+
+const collectAssign = z.object({
+  operation: z.literal(COLLECT_OPERATIONS[0]), // 'ASSIGN'
+  clientId: z.string().uuid(),
+  planId: z.string().uuid(),
+  startDate: optionalText(z.coerce.date()),
+  method,
+  discountType: discountType.optional(),
+  discountPercent: discountPercent.optional(),
+});
+
+const collectRenew = z.object({
+  operation: z.literal(COLLECT_OPERATIONS[1]), // 'RENEW'
+  membershipId: z.string().uuid(),
+  planId: z.string().uuid(),
+  method,
+  discountType: discountType.optional(),
+  discountPercent: discountPercent.optional(),
+});
+
+/** Cobro de membresía (asignación o renovación) + registro de pago, atómico. */
+export const collectMembershipSchema = z
+  .discriminatedUnion('operation', [collectAssign, collectRenew])
+  .superRefine(enforceDiscountPair);
+export type CollectMembershipInput = z.infer<typeof collectMembershipSchema>;
+
+/** Anulación/corrección de un pago mal registrado (auditada, solo owner/admin). */
+export const voidPaymentSchema = z.object({
+  paymentId: z.string().uuid(),
+  reason: z
+    .string()
+    .trim()
+    .min(3, 'Indica el motivo de la anulación.')
+    .max(200, 'El motivo es demasiado largo.'),
+});
+export type VoidPaymentInput = z.infer<typeof voidPaymentSchema>;
+
+export const paymentIdSchema = z.object({ paymentId: z.string().uuid() });
+export type PaymentIdInput = z.infer<typeof paymentIdSchema>;

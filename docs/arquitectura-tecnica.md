@@ -53,6 +53,23 @@ Una sola aplicación desplegable con módulos internos bien delimitados. Cada m�
 | Inventory     | Optional/Activable | Catálogo de productos, stock, ventas          |
 | Platform      | Core               | Gestión de tenants, configuración, onboarding |
 
+### Modelos de dominio — Fase 2 (Payments/Access)
+
+Payments y Access se implementan reutilizando los patrones del núcleo (RLS por `withTenant`, auditoría atómica en la misma transacción, vistas/mappers `Decimal → number`, estado de membresía derivado en lectura). Modelos nuevos (ver `apps/api/prisma/schema.prisma`):
+
+- **CashRegisterSession** — turno de caja: `openingAmount`, `openedBy/openedAt`, cierre con `countedCashAmount`/`expectedCashAmount`/`difference` (arqueo), `status (OPEN|CLOSED)`. **Invariante:** una sola caja `OPEN` por tenant, garantizada en BD con índice único parcial `one_open_cash_session (tenant_id) WHERE status='OPEN'`.
+- **Payment** — cobro: `cashSessionId`, `clientId?`, `membershipId?`, `amount`, `method (CASH|YAPE|PLIN)`, `status (COMPLETED|VOIDED)`, `collectedById` ("quién cobró"), `receiptNumber` (correlativo interno por tenant, `@@unique([tenantId, receiptNumber])`), campos de anulación (`voidedById/voidedAt/voidReason`). El recibo es **no tributario**; la boleta electrónica SUNAT sigue en **Fase 4**.
+- **CashExpense** — egreso: salida real de efectivo (`amount`, `reason`, `createdBy`), independiente de la anulación.
+- **Attendance** — asistencia/check-in: `clientId`, `membershipId?`, `checkedInAt` (con hora, para horas pico), `method (MANUAL|QR)`, `result (ALLOWED|GRACE|DENIED)`, `derivedState` (snapshot del estado de la membresía al ingresar).
+
+**Cobro atómico (decisión):** `PaymentsService.collect` ejecuta asignar/renovar membresía + crear `Payment` + asignar `receiptNumber` + auditoría en **una sola transacción** (`withTenant`), exigiendo caja `OPEN`. `MembershipsService` expone variantes `assignTx`/`renewTx` que reciben la transacción; los métodos públicos de Fase 1 se conservan. Así nunca queda una membresía activa sin su pago ni un pago huérfano.
+
+**Anulación (void) ≠ egreso:** anular un pago mal registrado es una corrección auditada (`COMPLETED → VOIDED`) que **no** devuelve dinero ni genera egreso; el pago deja de contar en el arqueo (solo suman los `COMPLETED`). El egreso es una salida de efectivo real e independiente. Ambas acciones son de owner/admin.
+
+**Arqueo:** `expectedCash = openingAmount + Σ(cobros CASH COMPLETED) − Σ(egresos)`; al cerrar, `difference = countedCash − expectedCash` (faltante/sobrante). Los totales digitales (Yape/Plin) se reportan aparte. Lógica pura y testeada en `cash-arqueo.ts`.
+
+**Acceso y asistencia:** el check-in acepta `accessCode` (lector QR tipo teclado o tecleo manual) o búsqueda por nombre/documento; `validateAccess` deriva `ALLOWED/GRACE/DENIED` del estado de la membresía (gracia → recepción decide). Las estadísticas (horas pico, frecuencia por día) agregan asistencias por hora/día en zona de Lima y se grafican con Recharts. El riesgo de abandono se calcula sin job (umbral `ABANDONMENT_RISK_DAYS = 7` en `@crm-gym/shared`); el job diario llega en Fase 3.
+
 ---
 
 ## 3. Multi-tenancy — Row-level security (RLS)
@@ -136,16 +153,16 @@ React puro con Vite como bundler. Sin framework encima (no SSR).
 
 ### Key libraries
 
-| Library               | Purpose                                            |
-| --------------------- | -------------------------------------------------- |
-| shadcn/ui + Radix     | Component library (accessible, customizable)       |
-| TanStack Table        | Data tables (clients, payments, attendance)        |
-| TanStack Router       | Client-side routing                                |
-| Recharts              | Dashboard charts                                   |
-| React Hook Form + Zod | Form management with validation                    |
-| @trpc/react-query     | tRPC client with React Query caching               |
-| Radix UI + sonner     | Primitivas accesibles (dialog, select, …) y toasts |
-| qrcode.react          | Render del QR del código de acceso del cliente     |
+| Library               | Purpose                                              |
+| --------------------- | ---------------------------------------------------- |
+| shadcn/ui + Radix     | Component library (accessible, customizable)         |
+| TanStack Table        | Data tables (clients, payments, attendance)          |
+| TanStack Router       | Client-side routing                                  |
+| Recharts              | Gráficos (asistencia en Fase 2; dashboard en Fase 3) |
+| React Hook Form + Zod | Form management with validation                      |
+| @trpc/react-query     | tRPC client with React Query caching                 |
+| Radix UI + sonner     | Primitivas accesibles (dialog, select, …) y toasts   |
+| qrcode.react          | Render del QR del código de acceso del cliente       |
 
 > Las primitivas `shadcn/ui` se mantienen **a mano** en `apps/web/src/components/ui/` (no hay CLI en el monorepo). `TanStack Table` se usa vía un wrapper `DataTable` propio (headless → render accesible controlado). `@tanstack/react-table` fijado a **v8** (la v9 es alpha con API distinta).
 
@@ -364,6 +381,7 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 - tRPC mapea el código de `TRPCError` al status HTTP automáticamente; el `errorFormatter` central expone `code` + `message` (+ errores Zod) sin stacktraces.
 - **RLS es el backstop a nivel de datos** (aislamiento por tenant), independiente del chequeo de permisos.
 - **Frontend:** los guards `beforeLoad` de TanStack Router replican el chequeo (redirigen ante 401 y ocultan/bloquean pantallas por rol, incluso por URL directa). El servidor siempre revalida: el guard del front es solo UX.
+- **Acciones de Fase 2:** `cash:read/open/close` (owner/admin/recepción), `cash:expense` (**solo owner/admin**), `payment:read/collect` (owner/admin/recepción), `payment:void` (**solo owner/admin**, anulación auditada), `access:read/checkin` (owner/admin/recepción) y `attendance:read` (owner/admin/recepción: listas de seguimiento y estadísticas). El descuento en el cobro reutiliza `membership:discount` (owner/admin). Recepción opera la caja de su turno y cobra, pero no registra egresos ni anula pagos.
 
 ### OWASP top 10 coverage
 

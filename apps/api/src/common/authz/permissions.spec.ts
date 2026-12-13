@@ -42,4 +42,28 @@ describe('Matriz RBAC (can)', () => {
     expect(can(UserRole.RECEPTIONIST, 'audit:read')).toBe(false);
     expect(can(UserRole.RECEPTIONIST, 'client:delete')).toBe(false);
   });
+
+  it('Caja y pagos (Fase 2): recepción opera caja y cobra, pero no egresa ni anula', () => {
+    // Recepción: abre/cierra caja y cobra.
+    for (const action of ['cash:read', 'cash:open', 'cash:close', 'payment:collect'] as const) {
+      expect(can(UserRole.RECEPTIONIST, action)).toBe(true);
+    }
+    // Recepción: NO registra egresos ni anula pagos (reservado a owner/admin).
+    expect(can(UserRole.RECEPTIONIST, 'cash:expense')).toBe(false);
+    expect(can(UserRole.RECEPTIONIST, 'payment:void')).toBe(false);
+    // Admin sí puede egresar y anular (corregir pagos).
+    expect(can(UserRole.ADMIN, 'cash:expense')).toBe(true);
+    expect(can(UserRole.ADMIN, 'payment:void')).toBe(true);
+    // Owner, todo.
+    expect(can(UserRole.OWNER, 'cash:expense')).toBe(true);
+    expect(can(UserRole.OWNER, 'payment:void')).toBe(true);
+  });
+
+  it('Acceso y asistencia (Fase 2): los tres roles marcan ingresos y ven seguimiento', () => {
+    for (const role of [UserRole.OWNER, UserRole.ADMIN, UserRole.RECEPTIONIST]) {
+      expect(can(role, 'access:read')).toBe(true);
+      expect(can(role, 'access:checkin')).toBe(true);
+      expect(can(role, 'attendance:read')).toBe(true);
+    }
+  });
 });
