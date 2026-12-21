@@ -14,6 +14,26 @@ export const MEMBERSHIP_PLAN_KIND_LABELS: Record<MembershipPlanKind, string> = {
   DAILY_PASS: 'Pase diario',
 };
 
+// --- Unidad de duración del plan ------------------------------------------
+/**
+ * Unidad de la vigencia de un plan. `MONTH` = mes(es) calendario con fin
+ * inclusivo (p. ej. 1/12 → 31/12; el "mismo día del mes siguiente" el cliente ya
+ * paga). `DAY` = días (el pase diario es `DAY`/1). Ver `computeEndDate`.
+ */
+export const PLAN_DURATION_UNITS = ['DAY', 'MONTH'] as const;
+export type PlanDurationUnit = (typeof PLAN_DURATION_UNITS)[number];
+
+export const PLAN_DURATION_UNIT_LABELS: Record<PlanDurationUnit, string> = {
+  DAY: 'Días',
+  MONTH: 'Meses',
+};
+
+/** Etiqueta legible de la duración de un plan (p. ej. "1 mes", "3 meses", "1 día"). */
+export function planDurationLabel(unit: PlanDurationUnit, value: number): string {
+  if (unit === 'MONTH') return value === 1 ? '1 mes' : `${value} meses`;
+  return value === 1 ? '1 día' : `${value} días`;
+}
+
 // --- Estado almacenado de la membresía ------------------------------------
 export const MEMBERSHIP_STATUSES = ['ACTIVE', 'FROZEN', 'EXPIRED', 'CANCELLED'] as const;
 export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
@@ -66,6 +86,12 @@ export const DISCOUNT_TYPE_LABELS: Record<DiscountType, string> = {
 export const GRACE_PERIOD_DAYS = 1;
 /** Máximo de días de congelamiento por período (definición de producto §8). */
 export const MAX_FREEZE_DAYS_PER_PERIOD = 7;
+/**
+ * Mínimo de días de vigencia restantes para poder congelar. Regla de negocio
+ * (confirmada): solo se congela si quedan al menos estos días; con menos, no.
+ * Evita congelar una membresía al borde del vencimiento (o ya vencida).
+ */
+export const MIN_DAYS_TO_FREEZE = 7;
 /**
  * Umbral (días antes del vencimiento) para marcar una membresía como "por vencer".
  * Valor operativo por defecto; se vuelve configurable por negocio en fase futura.

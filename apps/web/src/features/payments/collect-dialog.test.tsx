@@ -10,14 +10,24 @@ const collectMutate = vi.fn();
 vi.mock('@/lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      clients: { getById: { invalidate: vi.fn() } },
+      clients: { invalidate: vi.fn() },
       memberships: { list: { invalidate: vi.fn() } },
       cash: { current: { invalidate: vi.fn() } },
     }),
     plans: {
       list: {
         useQuery: () => ({
-          data: [{ id: 'plan-1', name: 'Mensual', price: 120, isActive: true }],
+          data: [
+            {
+              id: 'plan-1',
+              name: 'Mensual',
+              price: 120,
+              isActive: true,
+              durationLabel: '1 mes',
+              durationUnit: 'MONTH',
+              durationValue: 1,
+            },
+          ],
         }),
       },
     },
@@ -55,7 +65,7 @@ describe('CollectDialog', () => {
       screen.getByText('No hay una caja abierta. Abre la caja para poder cobrar.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Ir a Caja')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cobrar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continuar' })).not.toBeInTheDocument();
   });
 
   it('muestra el formulario de cobro cuando la caja está abierta', () => {
@@ -71,6 +81,6 @@ describe('CollectDialog', () => {
     );
     expect(screen.getByText('Plan')).toBeInTheDocument();
     expect(screen.getByText('Medio de pago')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cobrar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continuar' })).toBeInTheDocument();
   });
 });

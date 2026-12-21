@@ -9,7 +9,7 @@ import {
 } from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { deriveMembershipState } from '../memberships/membership-rules.js';
-import { limaDayStartUtc, limaHour, limaToday, limaWeekday } from '../common/utils/time.js';
+import { limaDayStartUtc, limaHour, limaToday, limaWeekday, toYmd } from '../common/utils/time.js';
 import type { Attendance, Client, Membership, MembershipPlan } from '../prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { computeAbandonmentRisk } from './access-rules.js';
@@ -31,10 +31,13 @@ const CLIENT_SELECT = {
 export interface FollowUpItem {
   membershipId: string;
   clientId: string;
+  /** Código corto del cliente (C-0001), para enlazar a su ficha por URL amigable. */
+  clientCode: string;
   clientName: string;
   documentNumber: string;
   planName: string;
-  endDate: Date;
+  /** Vencimiento (YYYY-MM-DD, inclusive): sin desfase de zona al formatear. */
+  endDate: string;
   state: MembershipDerivedState;
   /** Días desde la última asistencia (solo listas de riesgo); null si nunca. */
   daysSinceLastAttendance: number | null;
@@ -159,7 +162,7 @@ export class AccessService {
       where: { tenantId, status: { in: ['ACTIVE', 'FROZEN'] } },
       include: {
         plan: { select: { name: true } },
-        client: { select: { firstName: true, lastName: true, documentNumber: true } },
+        client: { select: { code: true, firstName: true, lastName: true, documentNumber: true } },
       },
     });
     const lastByClient = await this.lastAttendanceByClient(tenantId);
@@ -169,7 +172,7 @@ export class AccessService {
     const atRisk: FollowUpItem[] = [];
 
     for (const m of memberships as (MembershipWithPlan & {
-      client: Pick<Client, 'firstName' | 'lastName' | 'documentNumber'>;
+      client: Pick<Client, 'code' | 'firstName' | 'lastName' | 'documentNumber'>;
     })[]) {
       const state = deriveMembershipState(
         today,
@@ -181,10 +184,11 @@ export class AccessService {
       const base: FollowUpItem = {
         membershipId: m.id,
         clientId: m.clientId,
+        clientCode: m.client.code,
         clientName: `${m.client.firstName} ${m.client.lastName}`,
         documentNumber: m.client.documentNumber,
         planName: m.plan.name,
-        endDate: m.endDate,
+        endDate: toYmd(m.endDate),
         state,
         daysSinceLastAttendance: null,
       };
@@ -199,8 +203,9 @@ export class AccessService {
       }
     }
 
-    upcoming.sort((a, b) => a.endDate.getTime() - b.endDate.getTime());
-    overdue.sort((a, b) => a.endDate.getTime() - b.endDate.getTime());
+    // endDate es 'YYYY-MM-DD': el orden lexicográfico coincide con el cronológico.
+    upcoming.sort((a, b) => a.endDate.localeCompare(b.endDate));
+    overdue.sort((a, b) => a.endDate.localeCompare(b.endDate));
     atRisk.sort(
       (a, b) => (b.daysSinceLastAttendance ?? Infinity) - (a.daysSinceLastAttendance ?? Infinity),
     );

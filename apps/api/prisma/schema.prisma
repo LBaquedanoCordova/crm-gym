@@ -44,6 +44,12 @@ enum MembershipPlanKind {
   DAILY_PASS
 }
 
+/// Unidad de la vigencia de un plan: días o meses calendario (ver computeEndDate).
+enum PlanDurationUnit {
+  DAY
+  MONTH
+}
+
 /// Estado almacenado de la membresía. "Por vencer" y "en gracia" son estados
 /// DERIVADOS de las fechas al leer (no se almacenan); el job que transiciona a
 /// EXPIRED llega en Fase 3.
@@ -191,6 +197,9 @@ model AuditLog {
 model Client {
   id             String       @id @default(uuid()) @db.Uuid
   tenantId       String       @map("tenant_id") @db.Uuid
+  // Código corto por negocio (p. ej. C-0001), correlativo por tenant. Es el
+  // identificador legible usado en la URL/ficha; la API usa `id` (uuid) internamente.
+  code           String       @map("code")
   firstName      String       @map("first_name")
   lastName       String       @map("last_name")
   documentType   DocumentType @map("document_type")
@@ -210,6 +219,7 @@ model Client {
 
   @@unique([tenantId, documentType, documentNumber])
   @@unique([tenantId, accessCode])
+  @@unique([tenantId, code])
   @@index([tenantId])
   @@index([tenantId, lastName])
   @@index([tenantId, documentNumber])
@@ -219,18 +229,22 @@ model Client {
 /// Catálogo de planes de membresía, configurable por cada negocio (tenant).
 /// Precio en soles (S/). Tenant-scoped (RLS).
 model MembershipPlan {
-  id           String             @id @default(uuid()) @db.Uuid
-  tenantId     String             @map("tenant_id") @db.Uuid
-  name         String
-  kind         MembershipPlanKind @default(TIME_BASED)
-  durationDays Int                @map("duration_days")
-  price        Decimal            @db.Decimal(10, 2)
+  id            String             @id @default(uuid()) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  name          String
+  kind          MembershipPlanKind @default(TIME_BASED)
+  // Vigencia por unidad: MONTH = mes(es) calendario con fin inclusivo; DAY = días
+  // (el pase diario es DAY/1). Ver membership-rules.computeEndDate.
+  durationUnit  PlanDurationUnit   @default(MONTH) @map("duration_unit")
+  durationValue Int                @map("duration_value")
+  price         Decimal            @db.Decimal(10, 2)
   isActive     Boolean            @default(true) @map("is_active")
   createdAt    DateTime           @default(now()) @map("created_at")
   updatedAt    DateTime           @updatedAt @map("updated_at")
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   memberships Membership[]
+  payments    Payment[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -338,11 +352,26 @@ model Payment {
   cashSessionId String        @map("cash_session_id") @db.Uuid
   clientId      String?       @map("client_id") @db.Uuid
   membershipId  String?       @map("membership_id") @db.Uuid
+  // Plan que este cobro pagó (período autocontenido): la renovación es en sitio,
+  // por lo que `membership.plan` reflejaría el plan actual y no el de cada período.
+  planId        String?       @map("plan_id") @db.Uuid
   amount        Decimal       @db.Decimal(10, 2)
   method        PaymentMethod
   status        PaymentStatus @default(COMPLETED)
   // Correlativo del recibo interno, único por tenant (ver índice).
   receiptNumber Int           @map("receipt_number")
+  // Período de vigencia que este cobro activó/extendió (inclusive, @db.Date). El
+  // historial de membresías del cliente se arma desde los pagos (una fila por
+  // período), de modo que membresía y pagos quedan sincronizados por diseño.
+  periodStart   DateTime?     @map("period_start") @db.Date
+  periodEnd     DateTime?     @map("period_end") @db.Date
+  // Clave de idempotencia del cobro (UUID del front): deduplica doble-submit.
+  // Única por tenant (índice parcial). Parte del "pago seguro".
+  idempotencyKey String?      @map("idempotency_key")
+  // Snapshot del período previo de la membresía (solo en renovaciones), para que
+  // la anulación (void) pueda restaurarlo. JSON: { planId, startDate, endDate,
+  // priceAgreed, discountType, discountPercent, frozenDaysUsed, status }.
+  prevMembership Json?        @map("prev_membership")
   collectedById String?       @map("collected_by_id") @db.Uuid
   voidedById    String?       @map("voided_by_id") @db.Uuid
   voidedAt      DateTime?     @map("voided_at")
@@ -354,13 +383,16 @@ model Payment {
   cashSession CashRegisterSession @relation(fields: [cashSessionId], references: [id], onDelete: Cascade)
   client      Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
   membership  Membership?         @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  plan        MembershipPlan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
   collectedBy User?               @relation("PaymentCollectedBy", fields: [collectedById], references: [id], onDelete: SetNull)
   voidedBy    User?               @relation("PaymentVoidedBy", fields: [voidedById], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, receiptNumber])
+  @@unique([tenantId, idempotencyKey])
   @@index([tenantId])
   @@index([tenantId, cashSessionId])
   @@index([tenantId, clientId])
+  @@index([tenantId, planId])
   @@index([tenantId, createdAt])
   @@map("payments")
 }

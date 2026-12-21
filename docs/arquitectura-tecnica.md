@@ -70,6 +70,18 @@ Payments y Access se implementan reutilizando los patrones del núcleo (RLS por 
 
 **Acceso y asistencia:** el check-in acepta `accessCode` (lector QR tipo teclado o tecleo manual) o búsqueda por nombre/documento; `validateAccess` deriva `ALLOWED/GRACE/DENIED` del estado de la membresía (gracia → recepción decide). Las estadísticas (horas pico, frecuencia por día) agregan asistencias por hora/día en zona de Lima y se grafican con Recharts. El riesgo de abandono se calcula sin job (umbral `ABANDONMENT_RISK_DAYS = 7` en `@crm-gym/shared`); el job diario llega en Fase 3.
 
+### Refinamientos post-Fase 2 (sincronización de fechas y pagos)
+
+Migración `20261220000000_phase2_date_membership_refinements` (hand-written) + cambios transversales para dejar el flujo fecha/membresía/pago coherente end-to-end:
+
+- **Vigencia por unidad.** El plan deja de guardar `durationDays` y pasa a `durationUnit (DAY|MONTH)` + `durationValue`. `computeEndDate` (en `membership-rules.ts`) calcula el vencimiento **inclusive**: `MONTH` = `addMonths(start, n) − 1 día` (mes calendario: 1/12 → 31/12; absorbe 28/29/30/31 por anclarse a meses); `DAY` = `start + (n − 1)` (el pase diario es `DAY/1`). Migración de planes existentes: 30→MONTH/1, 90→MONTH/3, 180→MONTH/6, 365→MONTH/12, 1→DAY/1, resto `DAY/n`.
+- **Fechas de solo-fecha sin desfase.** Las columnas `@db.Date` (`birthDate`, vigencia de membresía, períodos de pago) se exponen en las _views_ como **string `YYYY-MM-DD`** (`toYmd`/`toYmdOrNull`), no como `Date`. El frontend (`formatDate`) formatea ese string tal cual (sin conversión de zona) y usa un formateador de **día de Lima** solo para timestamps (creado, pagos, asistencias). Elimina el desfase de 1 día al formatear medianoche-UTC en zona Lima.
+- **Estado derivado unificado + gating.** "Actual" y "Historial" usan el mismo estado derivado (`deriveMembershipState`), no el `status` almacenado (no hay job hasta Fase 3). Congelar expone un flag `canFreeze` desde el backend (regla `MIN_DAYS_TO_FREEZE = 7`: solo `ACTIVE` con ≥7 días restantes); el servicio `freeze` valida con `canFreeze`, no solo con `status`.
+- **Cobro sin backdating y renovación encadenada.** El inicio de una asignación es siempre hoy (Lima); se eliminó el `startDate` del contrato de cobro. La renovación encadena tras el vencimiento si aún está vigente (`endActual + 1`), o arranca hoy si venció (`computeRenewal`).
+- **"Pago seguro".** El cobro añade **idempotencia** (`idempotencyKey` UUID del front, único por tenant `@@unique([tenantId, idempotencyKey])`; un segundo cobro con la misma clave devuelve el mismo pago sin duplicar) y un **paso de confirmación/resumen** en la UI antes de registrar. La **anulación (void)** pasa a ser **simétrica** al cobro atómico: en la misma transacción revierte la membresía que activó — ASSIGN → `CANCELLED`; RENEW → restaura el período previo desde un **snapshot** (`prev_membership` JSON) guardado al renovar; se bloquea si existe un cobro posterior sobre la misma membresía (la renovación es en sitio).
+- **Historial de membresías = períodos desde pagos.** La membresía sigue siendo una fila por cliente (renovación en sitio); cada `Payment` guarda el período que pagó (`period_start`/`period_end` `@db.Date` + `plan_id`) y el historial de la ficha se arma desde los cobros `COMPLETED`, por lo que membresía y pagos quedan sincronizados por diseño.
+- **Código corto de cliente.** `Client.code` (`C-0001`, correlativo por tenant, `@@unique([tenantId, code])`) es el identificador legible de la URL/ficha (`/clients/C-0001`, resuelto por `clients.getByCode`); la API interna sigue usando el `id` (uuid). El documento (tipo + número) es **inmutable** tras la creación.
+
 ---
 
 ## 3. Multi-tenancy — Row-level security (RLS)

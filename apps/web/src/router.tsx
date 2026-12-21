@@ -106,7 +106,8 @@ const clientsRoute = createRoute({
 
 const clientDetailRoute = createRoute({
   getParentRoute: () => authedRoute,
-  path: '/clients/$clientId',
+  // URL amigable por código corto de negocio (p. ej. /clients/C-0001).
+  path: '/clients/$clientCode',
   beforeLoad: requireAction('client:read'),
   component: ClientDetailPage,
 });

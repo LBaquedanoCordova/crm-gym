@@ -251,6 +251,18 @@
 - **Consistencia de design system:** el resultado del check-in (ALLOWED/GRACE/DENIED) usa los tokens semánticos (`success`/`warning`/`destructive`) en lugar de colores crudos de Tailwind, coherente con `Badge`/`StateBadge` y correcto en modo claro/oscuro (el color nunca es el único indicador: icono + texto).
 - **"Quién cobró" visible:** la tabla de cobros del turno abierto muestra la columna _Cobró_ (dato ya presente en la vista del pago), además del recibo y el historial.
 
+**Refinamiento post-Fase 2 — sincronización end-to-end de fechas, membresías y pagos (2026-12-21):**
+
+Revisión line-by-line del flujo completo (clientes, planes, membresías, pagos/caja, acceso) a partir de observaciones de uso. Corrige cuatro causas raíz de desincronización entre frontend, backend y BD, con build/lint/typecheck, tests unitarios y de integración en verde y documentación alineada. Decisiones confirmadas por el dueño del producto:
+
+- **Fechas de solo-fecha sin desfase:** nacimiento y vigencia se guardaban bien en BD pero se mostraban un día antes por conversión de zona horaria al formatear. Ahora esas fechas viajan y se muestran como fecha-calendario (sin hora), uniformes en web, backend y BD.
+- **Vigencia por mes calendario (inclusive):** el plan deja de medirse en "días fijos" y pasa a meses calendario; paga el 1/12 → vence el 31/12, absorbiendo meses de 28/29/30/31. El pase diario es de un día. Planes existentes migrados automáticamente; membresías ya emitidas conservan su vencimiento.
+- **Estado unificado y gating correcto:** "Actual" e "Historial" muestran el mismo estado (derivado a la fecha de hoy), sin la contradicción "vencida/activa". Congelar solo se habilita con 7 días o más de vigencia restante.
+- **Pago sincronizado y sin backdating:** el inicio de la membresía es el día del pago; se quitó la fecha de inicio manual. El historial de períodos se arma desde los pagos, por lo que caja y membresía quedan alineados. "Pago seguro": resumen de confirmación antes de registrar + protección contra duplicados; la anulación revierte además la membresía que el cobro activó o renovó.
+- **UX de ficha:** URL amigable con código corto por negocio (p. ej. `C-0001`); el documento del cliente es inmutable tras la creación; validación de documento por tipo (DNI 8 dígitos; CE/pasaporte alfanuméricos, longitud flexible).
+
+Detalle técnico en `docs/arquitectura-tecnica.md` (§2, "Refinamientos post-Fase 2"); reglas de negocio en `docs/definicion-producto.md` (§5 y §8).
+
 ---
 
 ### Fase 3: Communication + Reports/Dashboard

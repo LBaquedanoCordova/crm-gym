@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { AppConfigModule } from '../src/config/config.module.js';
 import { PrismaModule } from '../src/prisma/prisma.module.js';
@@ -71,7 +72,8 @@ describe('Payments/Cash (integración)', () => {
       plans.create(tenantId, userId, {
         name: 'Mensual',
         kind: 'TIME_BASED',
-        durationDays: 30,
+        durationUnit: 'MONTH',
+        durationValue: 1,
         price: 100,
         isActive: true,
       }),
@@ -91,7 +93,7 @@ describe('Payments/Cash (integración)', () => {
         payments.collect(
           tenantId,
           userId,
-          { operation: 'ASSIGN', clientId, planId, method: 'CASH' },
+          { operation: 'ASSIGN', clientId, planId, method: 'CASH', idempotencyKey: randomUUID() },
           false,
         ),
       ),
@@ -110,7 +112,7 @@ describe('Payments/Cash (integración)', () => {
       payments.collect(
         tenantId,
         userId,
-        { operation: 'ASSIGN', clientId, planId, method: 'CASH' },
+        { operation: 'ASSIGN', clientId, planId, method: 'CASH', idempotencyKey: randomUUID() },
         false,
       ),
     );
@@ -145,7 +147,7 @@ describe('Payments/Cash (integración)', () => {
       payments.collect(
         tenantId,
         userId,
-        { operation: 'ASSIGN', clientId, planId, method: 'CASH' },
+        { operation: 'ASSIGN', clientId, planId, method: 'CASH', idempotencyKey: randomUUID() },
         false,
       ),
     );
@@ -166,6 +168,99 @@ describe('Payments/Cash (integración)', () => {
     expect(Number(closed.difference)).toBe(0);
   });
 
+  it('idempotencia: un segundo cobro con la misma clave no duplica', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const clientId = await newClient();
+    const input = {
+      operation: 'ASSIGN' as const,
+      clientId,
+      planId,
+      method: 'CASH' as const,
+      idempotencyKey: randomUUID(),
+    };
+    const first = await runWithTenant(tenantId, () =>
+      payments.collect(tenantId, userId, input, false),
+    );
+    const second = await runWithTenant(tenantId, () =>
+      payments.collect(tenantId, userId, input, false),
+    );
+    expect(second.id).toBe(first.id);
+    expect(second.receiptNumber).toBe(first.receiptNumber);
+    const all = await runWithTenant(tenantId, () =>
+      prisma.db.payment.findMany({ where: { clientId } }),
+    );
+    expect(all).toHaveLength(1);
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 100 }));
+  });
+
+  it('anular una asignación deja la membresía anulada (cliente sin activa)', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const clientId = await newClient();
+    const payment = await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        { operation: 'ASSIGN', clientId, planId, method: 'CASH', idempotencyKey: randomUUID() },
+        false,
+      ),
+    );
+    await runWithTenant(tenantId, () =>
+      payments.void(tenantId, userId, { paymentId: payment.id, reason: 'Cliente equivocado' }),
+    );
+    const membership = await runWithTenant(tenantId, () =>
+      prisma.db.membership.findFirst({ where: { clientId } }),
+    );
+    expect(membership?.status).toBe('CANCELLED');
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 0 }));
+  });
+
+  it('anular una renovación restaura el período previo de la membresía', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const clientId = await newClient();
+    await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        { operation: 'ASSIGN', clientId, planId, method: 'CASH', idempotencyKey: randomUUID() },
+        false,
+      ),
+    );
+    const membership = await runWithTenant(tenantId, () =>
+      prisma.db.membership.findFirstOrThrow({ where: { clientId } }),
+    );
+    const renewPayment = await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        {
+          operation: 'RENEW',
+          membershipId: membership.id,
+          planId,
+          method: 'CASH',
+          idempotencyKey: randomUUID(),
+        },
+        false,
+      ),
+    );
+    const afterRenew = await runWithTenant(tenantId, () =>
+      prisma.db.membership.findFirstOrThrow({ where: { id: membership.id } }),
+    );
+    expect(afterRenew.endDate.getTime()).toBeGreaterThan(membership.endDate.getTime());
+
+    await runWithTenant(tenantId, () =>
+      payments.void(tenantId, userId, {
+        paymentId: renewPayment.id,
+        reason: 'Renovación equivocada',
+      }),
+    );
+    const restored = await runWithTenant(tenantId, () =>
+      prisma.db.membership.findFirstOrThrow({ where: { id: membership.id } }),
+    );
+    expect(restored.endDate.getTime()).toBe(membership.endDate.getTime());
+    expect(restored.status).toBe('ACTIVE');
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 200 }));
+  });
+
   it('no permite anular un pago de una caja ya cerrada', async () => {
     await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
     const clientId = await newClient();
@@ -173,7 +268,7 @@ describe('Payments/Cash (integración)', () => {
       payments.collect(
         tenantId,
         userId,
-        { operation: 'ASSIGN', clientId, planId, method: 'CASH' },
+        { operation: 'ASSIGN', clientId, planId, method: 'CASH', idempotencyKey: randomUUID() },
         false,
       ),
     );

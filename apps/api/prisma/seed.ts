@@ -9,6 +9,7 @@ import {
   MembershipPlanKind,
   PaymentMethod,
   PaymentStatus,
+  PlanDurationUnit,
   PrismaClient,
   UserRole,
 } from '../src/prisma/client.js';
@@ -42,14 +43,45 @@ const DEMO_USERS: ReadonlyArray<{
 const DEMO_PLANS: ReadonlyArray<{
   name: string;
   kind: MembershipPlanKind;
-  durationDays: number;
+  durationUnit: PlanDurationUnit;
+  durationValue: number;
   price: number;
 }> = [
-  { name: 'Pase diario', kind: MembershipPlanKind.DAILY_PASS, durationDays: 1, price: 15 },
-  { name: 'Mensual', kind: MembershipPlanKind.TIME_BASED, durationDays: 30, price: 100 },
-  { name: 'Trimestral', kind: MembershipPlanKind.TIME_BASED, durationDays: 90, price: 270 },
-  { name: 'Semestral', kind: MembershipPlanKind.TIME_BASED, durationDays: 180, price: 480 },
-  { name: 'Anual', kind: MembershipPlanKind.TIME_BASED, durationDays: 365, price: 850 },
+  {
+    name: 'Pase diario',
+    kind: MembershipPlanKind.DAILY_PASS,
+    durationUnit: PlanDurationUnit.DAY,
+    durationValue: 1,
+    price: 15,
+  },
+  {
+    name: 'Mensual',
+    kind: MembershipPlanKind.TIME_BASED,
+    durationUnit: PlanDurationUnit.MONTH,
+    durationValue: 1,
+    price: 100,
+  },
+  {
+    name: 'Trimestral',
+    kind: MembershipPlanKind.TIME_BASED,
+    durationUnit: PlanDurationUnit.MONTH,
+    durationValue: 3,
+    price: 270,
+  },
+  {
+    name: 'Semestral',
+    kind: MembershipPlanKind.TIME_BASED,
+    durationUnit: PlanDurationUnit.MONTH,
+    durationValue: 6,
+    price: 480,
+  },
+  {
+    name: 'Anual',
+    kind: MembershipPlanKind.TIME_BASED,
+    durationUnit: PlanDurationUnit.MONTH,
+    durationValue: 12,
+    price: 850,
+  },
 ];
 
 const DEMO_CLIENTS: ReadonlyArray<{
@@ -120,7 +152,7 @@ async function seedCashAndAttendance(
   tenantId: string,
   ownerUserId: string,
   clients: ReadonlyArray<{ id: string }>,
-  membershipByClient: ReadonlyMap<number, string>,
+  membershipByClient: ReadonlyMap<number, { id: string; planId: string; start: Date; end: Date }>,
   monthlyPrice: number,
 ): Promise<void> {
   const existingSession = await prisma.cashRegisterSession.findFirst({ where: { tenantId } });
@@ -168,12 +200,16 @@ async function seedCashAndAttendance(
     { clientIndex: 2, method: PaymentMethod.CASH, receiptNumber: 3, hour: 11 },
   ];
   for (const payment of payments) {
+    const info = membershipByClient.get(payment.clientIndex);
     await prisma.payment.create({
       data: {
         tenantId,
         cashSessionId: openSession.id,
         clientId: clients[payment.clientIndex].id,
-        membershipId: membershipByClient.get(payment.clientIndex) ?? null,
+        membershipId: info?.id ?? null,
+        planId: info?.planId ?? null,
+        periodStart: info?.start ?? null,
+        periodEnd: info?.end ?? null,
         amount: monthlyPrice,
         method: payment.method,
         status: PaymentStatus.COMPLETED,
@@ -214,7 +250,7 @@ async function seedCashAndAttendance(
       data: {
         tenantId,
         clientId: clients[attendance.clientIndex].id,
-        membershipId: membershipByClient.get(attendance.clientIndex) ?? null,
+        membershipId: membershipByClient.get(attendance.clientIndex)?.id ?? null,
         checkedInAt: utcAt(today, attendance.offsetDays, attendance.hour),
         method: attendance.method,
         result: AccessResult.ALLOWED,
@@ -256,9 +292,10 @@ async function main(): Promise<void> {
     where: { tenantId: tenant.id, name: 'Mensual' },
   });
 
-  // Clientes demo.
+  // Clientes demo (con código corto por negocio: C-0001, C-0002, …).
   const clients = [];
-  for (const client of DEMO_CLIENTS) {
+  for (const [index, client] of DEMO_CLIENTS.entries()) {
+    const code = `C-${String(index + 1).padStart(4, '0')}`;
     const row = await prisma.client.upsert({
       where: {
         tenantId_documentType_documentNumber: {
@@ -268,7 +305,7 @@ async function main(): Promise<void> {
         },
       },
       update: {},
-      create: { tenantId: tenant.id, accessCode: randomUUID(), ...client },
+      create: { tenantId: tenant.id, code, accessCode: randomUUID(), ...client },
     });
     clients.push(row);
   }
@@ -284,13 +321,24 @@ async function main(): Promise<void> {
     { clientIndex: 1, startOffset: -27, endOffset: 3 }, // por vencer
     { clientIndex: 2, startOffset: -35, endOffset: -5 }, // vencida/morosa
   ];
-  // Membresía por índice de cliente (para enlazar cobros y asistencias).
-  const membershipByClient = new Map<number, string>();
+  // Membresía por índice de cliente (para enlazar cobros y asistencias), con su
+  // plan y período (para que los pagos demo queden sincronizados con el historial).
+  const membershipByClient = new Map<
+    number,
+    { id: string; planId: string; start: Date; end: Date }
+  >();
   for (const m of membershipPlans) {
     const client = clients[m.clientIndex];
+    const start = utcDay(today, m.startOffset);
+    const end = utcDay(today, m.endOffset);
     const existing = await prisma.membership.findFirst({ where: { clientId: client.id } });
     if (existing) {
-      membershipByClient.set(m.clientIndex, existing.id);
+      membershipByClient.set(m.clientIndex, {
+        id: existing.id,
+        planId: existing.planId,
+        start: existing.startDate,
+        end: existing.endDate,
+      });
       continue;
     }
     const created = await prisma.membership.create({
@@ -298,15 +346,15 @@ async function main(): Promise<void> {
         tenantId: tenant.id,
         clientId: client.id,
         planId: monthly.id,
-        startDate: utcDay(today, m.startOffset),
-        endDate: utcDay(today, m.endOffset),
+        startDate: start,
+        endDate: end,
         status: 'ACTIVE',
         priceAgreed: monthly.price,
         frozenDaysUsed: 0,
         createdById: ownerUserId || null,
       },
     });
-    membershipByClient.set(m.clientIndex, created.id);
+    membershipByClient.set(m.clientIndex, { id: created.id, planId: monthly.id, start, end });
   }
 
   await seedCashAndAttendance(

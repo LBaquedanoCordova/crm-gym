@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import {
   MAX_FREEZE_DAYS_PER_PERIOD,
+  MIN_DAYS_TO_FREEZE,
   type AssignMembershipInput,
   type DiscountType,
   type FreezeMembershipInput,
@@ -12,9 +13,9 @@ import { limaToday } from '../common/utils/time.js';
 import { Prisma, type Client, type Membership, type MembershipPlan } from '../prisma/client.js';
 import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
 import {
-  addDays,
   applyDiscount,
   applyFreeze,
+  canFreeze,
   computeEndDate,
   computeRenewal,
 } from './membership-rules.js';
@@ -36,6 +37,7 @@ export interface PreparedAssign {
 export interface PreparedRenew {
   membership: Membership;
   plan: MembershipPlan;
+  startDate: Date;
   endDate: Date;
   priceAgreed: number;
   discountType: DiscountType | null;
@@ -96,8 +98,9 @@ export class MembershipsService {
     await this.ensureClientExists(tenantId, input.clientId);
     this.assertDiscountAllowed(input.discountType, input.discountPercent, canDiscount);
 
-    const startDate = addDays(input.startDate ?? limaToday(), 0);
-    const endDate = computeEndDate(startDate, plan.durationDays);
+    // Sin backdating: el inicio es siempre hoy (día del cobro).
+    const startDate = limaToday();
+    const endDate = computeEndDate(startDate, plan.durationUnit, plan.durationValue);
     const priceAgreed = applyDiscount(Number(plan.price), input.discountPercent);
     return {
       plan,
@@ -180,11 +183,17 @@ export class MembershipsService {
     const plan = await this.getActivePlan(tenantId, input.planId);
     this.assertDiscountAllowed(input.discountType, input.discountPercent, canDiscount);
 
-    const { endDate } = computeRenewal(membership.endDate, limaToday(), plan.durationDays);
+    const { startDate, endDate } = computeRenewal(
+      membership.endDate,
+      limaToday(),
+      plan.durationUnit,
+      plan.durationValue,
+    );
     const priceAgreed = applyDiscount(Number(plan.price), input.discountPercent);
     return {
       membership,
       plan,
+      startDate,
       endDate,
       priceAgreed,
       discountType: input.discountType ?? null,
@@ -203,6 +212,7 @@ export class MembershipsService {
       where: { id: prepared.membership.id },
       data: {
         planId: prepared.plan.id,
+        startDate: prepared.startDate,
         endDate: prepared.endDate,
         status: 'ACTIVE',
         priceAgreed: new Prisma.Decimal(prepared.priceAgreed),
@@ -235,10 +245,10 @@ export class MembershipsService {
     input: FreezeMembershipInput,
   ): Promise<Membership> {
     const membership = await this.getMembership(tenantId, input.membershipId);
-    if (membership.status !== 'ACTIVE') {
+    if (!canFreeze(limaToday(), membership.endDate, membership.status, MIN_DAYS_TO_FREEZE)) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
-        message: 'Solo se puede congelar una membresía activa.',
+        message: `Solo se puede congelar una membresía vigente con al menos ${MIN_DAYS_TO_FREEZE} días restantes.`,
       });
     }
 

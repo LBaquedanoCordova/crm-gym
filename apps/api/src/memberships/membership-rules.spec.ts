@@ -6,6 +6,8 @@ import {
 import {
   applyDiscount,
   applyFreeze,
+  addMonths,
+  canFreeze,
   computeEndDate,
   computeRenewal,
   deriveMembershipState,
@@ -14,13 +16,41 @@ import {
 // Fechas en UTC a granularidad de día (las membresías usan @db.Date).
 const utc = (y: number, m: number, d: number): Date => new Date(Date.UTC(y, m - 1, d));
 
-describe('computeEndDate', () => {
-  it('un plan de 30 días desde el 1-ene vence (último día válido) el 30-ene', () => {
-    expect(computeEndDate(utc(2026, 1, 1), 30)).toEqual(utc(2026, 1, 30));
+describe('addMonths (meses calendario con clamping de fin de mes)', () => {
+  it('suma meses conservando el día', () => {
+    expect(addMonths(utc(2026, 1, 15), 1)).toEqual(utc(2026, 2, 15));
+    expect(addMonths(utc(2026, 1, 1), 3)).toEqual(utc(2026, 4, 1));
   });
 
-  it('un pase diario (1 día) vence el mismo día de inicio', () => {
-    expect(computeEndDate(utc(2026, 1, 1), 1)).toEqual(utc(2026, 1, 1));
+  it('ajusta al último día si el mes destino es más corto', () => {
+    expect(addMonths(utc(2027, 1, 31), 1)).toEqual(utc(2027, 2, 28)); // feb no bisiesto
+    expect(addMonths(utc(2028, 1, 31), 1)).toEqual(utc(2028, 2, 29)); // feb bisiesto
+  });
+});
+
+describe('computeEndDate (vigencia mensual inclusiva / por días)', () => {
+  it('MONTH/1 desde el 1-dic vence (último día válido) el 31-dic', () => {
+    expect(computeEndDate(utc(2026, 12, 1), 'MONTH', 1)).toEqual(utc(2026, 12, 31));
+  });
+
+  it('MONTH/1 desde el 1-feb vence el 28-feb (el mes manda)', () => {
+    expect(computeEndDate(utc(2027, 2, 1), 'MONTH', 1)).toEqual(utc(2027, 2, 28));
+  });
+
+  it('MONTH/1 desde el 1-jun vence el 30-jun', () => {
+    expect(computeEndDate(utc(2027, 6, 1), 'MONTH', 1)).toEqual(utc(2027, 6, 30));
+  });
+
+  it('MONTH a mitad de mes vence el día anterior al mismo día del mes siguiente', () => {
+    expect(computeEndDate(utc(2027, 1, 15), 'MONTH', 1)).toEqual(utc(2027, 2, 14));
+  });
+
+  it('MONTH/3 (trimestral) desde el 1-ene vence el 31-mar', () => {
+    expect(computeEndDate(utc(2027, 1, 1), 'MONTH', 3)).toEqual(utc(2027, 3, 31));
+  });
+
+  it('DAY/1 (pase diario) vence el mismo día de inicio', () => {
+    expect(computeEndDate(utc(2026, 1, 1), 'DAY', 1)).toEqual(utc(2026, 1, 1));
   });
 });
 
@@ -103,17 +133,39 @@ describe('applyFreeze (pausa real: extiende el vencimiento y define la ventana)'
   });
 });
 
-describe('computeRenewal (renovación)', () => {
-  it('si sigue vigente, encadena el nuevo período tras el vencimiento actual', () => {
-    const result = computeRenewal(utc(2026, 1, 30), utc(2026, 1, 20), 30);
-    expect(result.startDate).toEqual(utc(2026, 1, 31));
-    expect(result.endDate).toEqual(utc(2026, 3, 1));
+describe('canFreeze (umbral de 7 días de vigencia restante)', () => {
+  const now = utc(2026, 2, 5);
+
+  it('permite congelar si quedan 7 días o más (membresía ACTIVE)', () => {
+    expect(canFreeze(now, utc(2026, 2, 12), 'ACTIVE', 7)).toBe(true); // exactamente 7
+    expect(canFreeze(now, utc(2026, 3, 1), 'ACTIVE', 7)).toBe(true);
   });
 
-  it('si ya venció, el nuevo período arranca hoy', () => {
-    const result = computeRenewal(utc(2026, 1, 30), utc(2026, 2, 15), 30);
-    expect(result.startDate).toEqual(utc(2026, 2, 15));
-    expect(result.endDate).toEqual(utc(2026, 3, 16));
+  it('bloquea si quedan menos de 7 días', () => {
+    expect(canFreeze(now, utc(2026, 2, 11), 'ACTIVE', 7)).toBe(false); // 6 días
+    expect(canFreeze(now, utc(2026, 2, 5), 'ACTIVE', 7)).toBe(false); // hoy
+    expect(canFreeze(now, utc(2026, 2, 1), 'ACTIVE', 7)).toBe(false); // vencida
+  });
+
+  it('bloquea si la membresía no está ACTIVE (congelada/anulada)', () => {
+    expect(canFreeze(now, utc(2026, 3, 1), 'FROZEN', 7)).toBe(false);
+    expect(canFreeze(now, utc(2026, 3, 1), 'CANCELLED', 7)).toBe(false);
+  });
+});
+
+describe('computeRenewal (renovación mensual)', () => {
+  it('si sigue vigente, encadena el nuevo período tras el vencimiento actual', () => {
+    // vence 31-ene, hoy 20-ene (vigente) → inicia 1-feb, MONTH/1 → 28-feb.
+    const result = computeRenewal(utc(2026, 1, 31), utc(2026, 1, 20), 'MONTH', 1);
+    expect(result.startDate).toEqual(utc(2026, 2, 1));
+    expect(result.endDate).toEqual(utc(2026, 2, 28));
+  });
+
+  it('si ya venció, el nuevo período arranca hoy (día del pago)', () => {
+    // vence 31-may, renueva 3-jun → 3-jun a 2-jul.
+    const result = computeRenewal(utc(2026, 5, 31), utc(2026, 6, 3), 'MONTH', 1);
+    expect(result.startDate).toEqual(utc(2026, 6, 3));
+    expect(result.endDate).toEqual(utc(2026, 7, 2));
   });
 });
 

@@ -59,7 +59,8 @@ describe('Memberships (integración)', () => {
       plans.create(tenantId, userId, {
         name: 'Mensual',
         kind: 'TIME_BASED',
-        durationDays: 30,
+        durationUnit: 'MONTH',
+        durationValue: 1,
         price: 100,
         isActive: true,
       }),
@@ -138,6 +139,22 @@ describe('Memberships (integración)', () => {
     await expect(
       runWithTenant(tenantId, () =>
         memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 8 }),
+      ),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('no permite congelar con menos de 7 días de vigencia restantes', async () => {
+    const clientId = await newClient('10000009');
+    const membership = await runWithTenant(tenantId, () =>
+      memberships.assign(tenantId, userId, { clientId, planId }, false),
+    );
+    // Acorta la vigencia a 3 días restantes (owner, sin RLS) → ya no se puede congelar.
+    const now = new Date();
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 3));
+    await owner.membership.update({ where: { id: membership.id }, data: { endDate: end } });
+    await expect(
+      runWithTenant(tenantId, () =>
+        memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 1 }),
       ),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });

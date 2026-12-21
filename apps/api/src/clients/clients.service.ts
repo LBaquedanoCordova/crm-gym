@@ -3,12 +3,22 @@ import { Injectable } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import type { ClientSearchInput, CreateClientInput, UpdateClientInput } from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
-import { Prisma, type Client, type Membership, type MembershipPlan } from '../prisma/client.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  Prisma,
+  type Client,
+  type Membership,
+  type MembershipPlan,
+  type Payment,
+} from '../prisma/client.js';
+import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
 
 type MembershipWithPlan = Membership & { plan: MembershipPlan };
+type PaymentWithPlan = Payment & { plan: Pick<MembershipPlan, 'name'> | null };
 export type ClientWithCurrentMembership = Client & { memberships: MembershipWithPlan[] };
-export type ClientWithHistory = Client & { memberships: MembershipWithPlan[] };
+export type ClientWithHistory = Client & {
+  memberships: MembershipWithPlan[];
+  payments: PaymentWithPlan[];
+};
 
 @Injectable()
 export class ClientsService {
@@ -62,12 +72,31 @@ export class ClientsService {
     return { items, total, page, pageSize };
   }
 
-  /** Ficha del cliente con el historial completo de membresías. */
-  async getById(tenantId: string, id: string): Promise<ClientWithHistory> {
+  /** Ficha del cliente: membresía actual + historial de períodos (desde pagos). */
+  getById(tenantId: string, id: string): Promise<ClientWithHistory> {
+    return this.findDetailOrThrow({ id, tenantId });
+  }
+
+  /** Ficha del cliente resuelta por su código corto por negocio (p. ej. C-0001). */
+  getByCode(tenantId: string, code: string): Promise<ClientWithHistory> {
+    return this.findDetailOrThrow({ tenantId, code });
+  }
+
+  private async findDetailOrThrow(where: Prisma.ClientWhereInput): Promise<ClientWithHistory> {
     const client = await this.prisma.db.client.findFirst({
-      where: { id, tenantId },
+      where,
       include: {
-        memberships: { orderBy: { createdAt: 'desc' }, include: { plan: true } },
+        // "Actual" = la última (por inicio) no anulada.
+        memberships: {
+          orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+          include: { plan: true },
+        },
+        // "Historial" = un período por cobro COMPLETED (sincronizado con pagos).
+        payments: {
+          where: { status: 'COMPLETED' },
+          orderBy: { createdAt: 'desc' },
+          include: { plan: { select: { name: true } } },
+        },
       },
     });
     if (!client) {
@@ -79,9 +108,11 @@ export class ClientsService {
   async create(tenantId: string, userId: string, input: CreateClientInput): Promise<Client> {
     try {
       return await this.prisma.withTenant(tenantId, async (tx) => {
+        const code = await this.nextClientCode(tx, tenantId);
         const client = await tx.client.create({
           data: {
             tenantId,
+            code,
             firstName: input.firstName,
             lastName: input.lastName,
             documentType: input.documentType,
@@ -107,13 +138,12 @@ export class ClientsService {
     await this.ensureExists(tenantId, input.id);
     try {
       return await this.prisma.withTenant(tenantId, async (tx) => {
+        // El documento (tipo/número) es INMUTABLE: no se incluye en la edición.
         const client = await tx.client.update({
           where: { id: input.id },
           data: {
             firstName: input.firstName,
             lastName: input.lastName,
-            documentType: input.documentType,
-            documentNumber: input.documentNumber,
             phone: input.phone ?? null,
             email: input.email ?? null,
             birthDate: input.birthDate ?? null,
@@ -161,6 +191,22 @@ export class ClientsService {
     });
   }
 
+  /**
+   * Siguiente código corto del cliente para el tenant (C-0001, C-0002, …). Toma el
+   * mayor sufijo numérico existente y suma 1 (el *padding* a 4 dígitos mantiene el
+   * orden lexicográfico). Corre dentro de la tx de creación; una colisión por
+   * concurrencia la frena el índice único (tenant_id, code).
+   */
+  private async nextClientCode(tx: TenantTx, tenantId: string): Promise<string> {
+    const last = await tx.client.findFirst({
+      where: { tenantId },
+      orderBy: { code: 'desc' },
+      select: { code: true },
+    });
+    const lastNumber = last ? Number.parseInt(last.code.replace(/^\D+/, ''), 10) || 0 : 0;
+    return `C-${String(lastNumber + 1).padStart(4, '0')}`;
+  }
+
   private async ensureExists(tenantId: string, id: string): Promise<void> {
     const found = await this.prisma.db.client.findFirst({
       where: { id, tenantId },
@@ -174,6 +220,14 @@ export class ClientsService {
   private translateWriteError(error: unknown): TRPCError {
     if (error instanceof TRPCError) return error;
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const target = String(error.meta?.target ?? '');
+      // Colisión del correlativo de código por concurrencia: reintentar resuelve.
+      if (target.includes('code')) {
+        return new TRPCError({
+          code: 'CONFLICT',
+          message: 'No se pudo asignar el código del cliente. Reintenta.',
+        });
+      }
       return new TRPCError({
         code: 'CONFLICT',
         message: 'Ya existe un cliente con ese documento.',

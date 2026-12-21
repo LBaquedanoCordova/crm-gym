@@ -3,11 +3,16 @@ const currencyFormatter = new Intl.NumberFormat('es-PE', {
   currency: 'PEN',
 });
 
-const dateFormatter = new Intl.DateTimeFormat('es-PE', {
+// Día calendario en zona de Lima (para timestamps: creado, pagos, asistencias).
+const limaDayFormatter = new Intl.DateTimeFormat('es-PE', {
   day: '2-digit',
   month: '2-digit',
   year: 'numeric',
+  timeZone: 'America/Lima',
 });
+
+// Columnas de solo-fecha (@db.Date) que el backend expone como 'YYYY-MM-DD'.
+const YMD_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const timeFormatter = new Intl.DateTimeFormat('es-PE', {
   hour: '2-digit',
@@ -32,9 +37,18 @@ export function formatCurrency(value: number): string {
   return currencyFormatter.format(value);
 }
 
-/** Formatea una fecha en formato es-PE (dd/mm/aaaa). */
+/**
+ * Formatea una fecha en formato es-PE (dd/mm/aaaa). Si recibe una fecha-calendario
+ * 'YYYY-MM-DD' (columna `@db.Date`), la formatea TAL CUAL, sin conversión de zona
+ * (evita el desfase de 1 día). Si recibe un timestamp (Date/ISO), muestra el día
+ * calendario en zona de Lima.
+ */
 export function formatDate(value: string | Date): string {
-  return dateFormatter.format(new Date(value));
+  if (typeof value === 'string' && YMD_PATTERN.test(value)) {
+    const [year, month, day] = value.split('-');
+    return `${day}/${month}/${year}`;
+  }
+  return limaDayFormatter.format(new Date(value));
 }
 
 /** Formatea una hora (HH:mm) en zona de Lima. */

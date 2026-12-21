@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { DISCOUNT_TYPES } from '../domain/membership.js';
 import { COLLECT_OPERATIONS, PAYMENT_METHODS } from '../domain/payments.js';
-import { optionalText } from '../internal/zod.js';
 
 /**
  * Contratos del cobro en caja. El cobro es atómico: activa (ASSIGN) o extiende
@@ -40,12 +39,18 @@ function enforceDiscountPair(
   }
 }
 
+// Clave de idempotencia (UUID) generada por el front al abrir el diálogo de
+// cobro: el backend rechaza/deduplica un segundo cobro con la misma clave
+// (evita doble-submit/reenvío). Parte del "pago seguro".
+const idempotencyKey = z.string().uuid('Clave de idempotencia inválida.');
+
+// La asignación NO acepta fecha de inicio: el inicio es siempre HOY (sin backdating).
 const collectAssign = z.object({
   operation: z.literal(COLLECT_OPERATIONS[0]), // 'ASSIGN'
   clientId: z.string().uuid(),
   planId: z.string().uuid(),
-  startDate: optionalText(z.coerce.date()),
   method,
+  idempotencyKey,
   discountType: discountType.optional(),
   discountPercent: discountPercent.optional(),
 });
@@ -55,6 +60,7 @@ const collectRenew = z.object({
   membershipId: z.string().uuid(),
   planId: z.string().uuid(),
   method,
+  idempotencyKey,
   discountType: discountType.optional(),
   discountPercent: discountPercent.optional(),
 });

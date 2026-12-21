@@ -97,7 +97,7 @@ export function PlansPage() {
                   <p className="font-semibold">{plan.name}</p>
                   <p className="text-xs text-[var(--color-muted-foreground)]">
                     {MEMBERSHIP_PLAN_KIND_LABELS[plan.kind as MembershipPlanKind]} ·{' '}
-                    {plan.durationDays} día{plan.durationDays === 1 ? '' : 's'}
+                    {plan.durationLabel}
                   </p>
                 </div>
                 <DropdownMenu>

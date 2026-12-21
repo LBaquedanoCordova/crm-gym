@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { DISCOUNT_TYPES, MAX_FREEZE_DAYS_PER_PERIOD } from '../domain/membership.js';
-import { optionalText } from '../internal/zod.js';
 
 /**
  * Contratos de operaciones sobre membresías: asignación, renovación,
@@ -37,10 +36,12 @@ function enforceDiscountPair(
   }
 }
 
+// La asignación NO acepta fecha de inicio: el inicio es siempre HOY (día del
+// cobro). No se permite backdating; lo acordado con recepción se maneja fuera
+// del sistema. Ver computeEndDate / PaymentsService.collect.
 const assignObject = z.object({
   clientId: z.string().uuid(),
   planId: z.string().uuid(),
-  startDate: optionalText(z.coerce.date()),
   discountType: discountType.optional(),
   discountPercent: discountPercent.optional(),
 });

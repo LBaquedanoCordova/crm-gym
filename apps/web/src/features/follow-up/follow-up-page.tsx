@@ -83,8 +83,8 @@ function FollowUpList({
             {items.map((item) => (
               <li key={item.membershipId} className="py-2">
                 <Link
-                  to="/clients/$clientId"
-                  params={{ clientId: item.clientId }}
+                  to="/clients/$clientCode"
+                  params={{ clientCode: item.clientCode }}
                   className="flex flex-col gap-0.5 rounded-md px-2 py-1 hover:bg-[var(--color-muted)]"
                 >
                   <span className="text-sm font-medium">{item.clientName}</span>

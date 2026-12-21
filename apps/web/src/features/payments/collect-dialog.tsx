@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from '@tanstack/react-router';
@@ -74,9 +74,28 @@ export function CollectDialog({
   const { data: cash, isLoading: cashLoading } = trpc.cash.current.useQuery();
   const [discountEnabled, setDiscountEnabled] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // Paso de confirmación ("pago seguro"): se revisa el resumen antes de registrar.
+  const [confirmValues, setConfirmValues] = useState<CollectMembershipInput | null>(null);
 
   const activePlans = (plans ?? []).filter((plan) => plan.isActive);
   const cashOpen = cash != null;
+
+  const makeDefaults = (): CollectFormInput =>
+    operation === 'ASSIGN'
+      ? {
+          operation: 'ASSIGN',
+          clientId,
+          planId: '',
+          method: 'CASH',
+          idempotencyKey: crypto.randomUUID(),
+        }
+      : {
+          operation: 'RENEW',
+          membershipId: membershipId ?? '',
+          planId: defaultPlanId ?? '',
+          method: 'CASH',
+          idempotencyKey: crypto.randomUUID(),
+        };
 
   const {
     control,
@@ -86,38 +105,53 @@ export function CollectDialog({
     formState: { errors },
   } = useForm<CollectFormInput, unknown, CollectMembershipInput>({
     resolver: zodResolver(collectMembershipSchema),
-    defaultValues:
-      operation === 'ASSIGN'
-        ? { operation: 'ASSIGN', clientId, planId: '', method: 'CASH' }
-        : {
-            operation: 'RENEW',
-            membershipId: membershipId ?? '',
-            planId: defaultPlanId ?? '',
-            method: 'CASH',
-          },
+    defaultValues: makeDefaults(),
   });
+
+  // Al abrir, se reinicia el formulario con una clave de idempotencia nueva (una
+  // por intento de cobro) y se vuelve al primer paso.
+  useEffect(() => {
+    if (open) {
+      reset(makeDefaults());
+      setDiscountEnabled(false);
+      setConfirmValues(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const mutation = trpc.payments.collect.useMutation({
     onSuccess: async (result) => {
       await Promise.all([
-        utils.clients.getById.invalidate({ id: clientId }),
+        utils.clients.invalidate(),
         utils.memberships.list.invalidate(),
         utils.cash.current.invalidate(),
       ]);
       toast.success('Cobro registrado.');
       onOpenChange(false);
-      reset();
+      reset(makeDefaults());
       setDiscountEnabled(false);
+      setConfirmValues(null);
       setReceipt(result.receipt);
     },
     onError: (error) => toast.error(error.message),
   });
 
-  const onSubmit = handleSubmit((values) => {
-    mutation.mutate(
+  // Paso 1 → 2: valida y arma el resumen (no registra todavía).
+  const onReview = handleSubmit((values) => {
+    setConfirmValues(
       discountEnabled ? values : { ...values, discountType: undefined, discountPercent: undefined },
     );
   });
+
+  const confirmPlan = confirmValues
+    ? activePlans.find((plan) => plan.id === confirmValues.planId)
+    : undefined;
+  const confirmAmount =
+    confirmPlan == null
+      ? 0
+      : confirmValues?.discountPercent
+        ? Math.round(confirmPlan.price * (1 - confirmValues.discountPercent / 100) * 100) / 100
+        : confirmPlan.price;
 
   const title =
     operation === 'ASSIGN' ? 'Cobrar y asignar membresía' : 'Cobrar y renovar membresía';
@@ -146,8 +180,56 @@ export function CollectDialog({
                 </Link>
               </Button>
             </div>
+          ) : confirmValues ? (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-4 text-sm">
+                <p className="font-medium">Revisa el cobro antes de registrarlo</p>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                  <dt className="text-[var(--color-muted-foreground)]">Cliente</dt>
+                  <dd>{clientName}</dd>
+                  <dt className="text-[var(--color-muted-foreground)]">Plan</dt>
+                  <dd>
+                    {confirmPlan?.name ?? '—'}
+                    {confirmPlan ? ` · ${confirmPlan.durationLabel}` : ''}
+                  </dd>
+                  <dt className="text-[var(--color-muted-foreground)]">Medio</dt>
+                  <dd>{PAYMENT_METHOD_LABELS[confirmValues.method]}</dd>
+                  {confirmValues.discountType && (
+                    <>
+                      <dt className="text-[var(--color-muted-foreground)]">Descuento</dt>
+                      <dd>
+                        {DISCOUNT_TYPE_LABELS[confirmValues.discountType]} ·{' '}
+                        {confirmValues.discountPercent ?? 0}%
+                      </dd>
+                    </>
+                  )}
+                  <dt className="text-[var(--color-muted-foreground)]">Monto</dt>
+                  <dd className="font-semibold">{formatCurrency(confirmAmount)}</dd>
+                </dl>
+                <p className="text-xs text-[var(--color-muted-foreground)]">
+                  La vigencia exacta se calcula al registrar y aparece en el recibo.
+                </p>
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfirmValues(null)}
+                  disabled={mutation.isPending}
+                >
+                  Volver
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => mutation.mutate(confirmValues)}
+                  disabled={mutation.isPending}
+                >
+                  {mutation.isPending ? 'Registrando…' : 'Confirmar cobro'}
+                </Button>
+              </DialogFooter>
+            </div>
           ) : (
-            <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+            <form onSubmit={onReview} noValidate className="flex flex-col gap-4">
               <Field label="Plan" htmlFor="planId" error={errors.planId?.message}>
                 <Controller
                   control={control}
@@ -189,23 +271,6 @@ export function CollectDialog({
                   )}
                 />
               </Field>
-
-              {operation === 'ASSIGN' && (
-                <Field label="Fecha de inicio" htmlFor="startDate" hint="Por defecto, hoy.">
-                  <Controller
-                    control={control}
-                    name="startDate"
-                    render={({ field }) => (
-                      <Input
-                        id="startDate"
-                        type="date"
-                        value={typeof field.value === 'string' ? field.value : ''}
-                        onChange={(event) => field.onChange(event.target.value || undefined)}
-                      />
-                    )}
-                  />
-                </Field>
-              )}
 
               {can('membership:discount') && (
                 <div className="flex flex-col gap-3 rounded-md border border-[var(--color-border)] p-3">
@@ -266,9 +331,7 @@ export function CollectDialog({
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit" disabled={mutation.isPending}>
-                  {mutation.isPending ? 'Cobrando…' : 'Cobrar'}
-                </Button>
+                <Button type="submit">Continuar</Button>
               </DialogFooter>
             </form>
           )}

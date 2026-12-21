@@ -73,7 +73,14 @@ describe('Access/Attendance (integración)', () => {
     createdTenants.push(t.tenantId);
 
     const plan = await owner.membershipPlan.create({
-      data: { tenantId, name: 'Mensual', kind: 'TIME_BASED', durationDays: 30, price: 100 },
+      data: {
+        tenantId,
+        name: 'Mensual',
+        kind: 'TIME_BASED',
+        durationUnit: 'MONTH',
+        durationValue: 1,
+        price: 100,
+      },
     });
     planId = plan.id;
   });

@@ -9,6 +9,7 @@ import {
 } from '@crm-gym/shared';
 import type { Attendance, Client, Membership, MembershipPlan } from '../prisma/client.js';
 import { deriveMembershipState } from '../memberships/membership-rules.js';
+import { toYmd } from '../common/utils/time.js';
 import { validateAccess, type AccessDecision } from './access-rules.js';
 
 type ClientInfo = Pick<Client, 'id' | 'firstName' | 'lastName' | 'documentType' | 'documentNumber'>;
@@ -29,7 +30,8 @@ function deriveState(membership: MembershipWithPlan | null, now: Date): Membersh
 export interface CheckinMembershipView {
   id: string;
   planName: string;
-  endDate: Date;
+  /** Vencimiento (YYYY-MM-DD, inclusive): sin desfase de zona al formatear. */
+  endDate: string;
   state: MembershipDerivedState;
 }
 
@@ -60,7 +62,12 @@ export function toCheckinCandidate(
       documentNumber: client.documentNumber,
     },
     membership: membership
-      ? { id: membership.id, planName: membership.plan.name, endDate: membership.endDate, state }
+      ? {
+          id: membership.id,
+          planName: membership.plan.name,
+          endDate: toYmd(membership.endDate),
+          state,
+        }
       : null,
     decision: validateAccess(state),
   };

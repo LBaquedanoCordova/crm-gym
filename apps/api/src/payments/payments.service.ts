@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
-import type { CollectMembershipInput, VoidPaymentInput } from '@crm-gym/shared';
+import type {
+  CollectMembershipInput,
+  DiscountType,
+  MembershipStatus,
+  VoidPaymentInput,
+} from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
 import {
   MembershipsService,
@@ -12,16 +17,49 @@ import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
 import { CashService } from './cash.service.js';
 import type { PaymentForReceipt, PaymentWithRelations } from './payment.view.js';
 
+/**
+ * Snapshot del estado de una membresía antes de una renovación, guardado en el
+ * pago (`prev_membership`) para que la anulación (void) pueda restaurarlo. Fechas
+ * como ISO; montos como number. Ver `snapshotMembership` / `void`.
+ */
+interface MembershipSnapshot {
+  planId: string;
+  startDate: string;
+  endDate: string;
+  status: MembershipStatus;
+  priceAgreed: number;
+  discountType: DiscountType | null;
+  discountPercent: number | null;
+  frozenDaysUsed: number;
+  frozenUntil: string | null;
+}
+
+function snapshotMembership(m: Membership): MembershipSnapshot {
+  return {
+    planId: m.planId,
+    startDate: m.startDate.toISOString(),
+    endDate: m.endDate.toISOString(),
+    status: m.status,
+    priceAgreed: Number(m.priceAgreed),
+    discountType: m.discountType,
+    discountPercent: m.discountPercent == null ? null : Number(m.discountPercent),
+    frozenDaysUsed: m.frozenDaysUsed,
+    frozenUntil: m.frozenUntil ? m.frozenUntil.toISOString() : null,
+  };
+}
+
 /** Includes para construir recibo / vista de pago con sus relaciones. */
 const RECEIPT_INCLUDE = {
   client: { select: { firstName: true, lastName: true, documentType: true, documentNumber: true } },
   membership: { include: { plan: { select: { name: true } } } },
+  plan: { select: { name: true } },
   collectedBy: { select: { firstName: true, lastName: true } },
 } as const;
 
 const PAYMENT_INCLUDE = {
   client: { select: { firstName: true, lastName: true, documentNumber: true } },
   membership: { include: { plan: { select: { name: true } } } },
+  plan: { select: { name: true } },
   collectedBy: { select: { firstName: true, lastName: true } },
   voidedBy: { select: { firstName: true, lastName: true } },
 } as const;
@@ -61,8 +99,18 @@ export class PaymentsService {
     }
     const amount = (assignPrepared ?? renewPrepared)!.priceAgreed;
 
+    const period = (assignPrepared ?? renewPrepared)!;
+
     try {
       return await this.prisma.withTenant(tenantId, async (tx) => {
+        // Idempotencia ("pago seguro"): si ya existe un cobro con esta clave, se
+        // devuelve el mismo (replay de doble-submit/reenvío) sin duplicar.
+        const existing = await tx.payment.findFirst({
+          where: { tenantId, idempotencyKey: input.idempotencyKey },
+          include: RECEIPT_INCLUDE,
+        });
+        if (existing) return existing;
+
         const session = await tx.cashRegisterSession.findFirst({
           where: { tenantId, status: 'OPEN' },
           select: { id: true },
@@ -73,6 +121,12 @@ export class PaymentsService {
             message: 'No hay una caja abierta. Abre la caja para cobrar.',
           });
         }
+
+        // Snapshot del período previo ANTES de mutar la membresía en sitio (solo
+        // en renovación): habilita la reversión de la membresía al anular.
+        const prevSnapshot = renewPrepared
+          ? snapshotMembership(renewPrepared.membership)
+          : undefined;
 
         const membership: Membership = assignPrepared
           ? await this.memberships.assignTx(tx, tenantId, userId, assignPrepared)
@@ -89,6 +143,13 @@ export class PaymentsService {
             method: input.method,
             status: 'COMPLETED',
             receiptNumber,
+            idempotencyKey: input.idempotencyKey,
+            planId: period.plan.id,
+            periodStart: period.startDate,
+            periodEnd: period.endDate,
+            ...(prevSnapshot
+              ? { prevMembership: prevSnapshot as unknown as Prisma.InputJsonValue }
+              : {}),
             collectedById: userId,
           },
           include: RECEIPT_INCLUDE,
@@ -139,6 +200,30 @@ export class PaymentsService {
       });
     }
 
+    // La renovación es en sitio (una fila por membresía): si existe un cobro
+    // posterior sobre la misma membresía, revertir este corrompería el período
+    // vigente. Se exige anular primero el más reciente.
+    if (payment.membershipId) {
+      const later = await this.prisma.db.payment.findFirst({
+        where: {
+          tenantId,
+          membershipId: payment.membershipId,
+          status: 'COMPLETED',
+          id: { not: payment.id },
+          createdAt: { gt: payment.createdAt },
+        },
+        select: { id: true },
+      });
+      if (later) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Hay un cobro posterior sobre esta membresía. Anula primero el más reciente.',
+        });
+      }
+    }
+
+    const reverted = payment.prevMembership ? 'renew' : payment.membershipId ? 'assign' : 'none';
+
     return this.prisma.withTenant(tenantId, async (tx) => {
       const updated = await tx.payment.update({
         where: { id: payment.id },
@@ -150,6 +235,34 @@ export class PaymentsService {
         },
         include: PAYMENT_INCLUDE,
       });
+
+      // Reversión simétrica al cobro atómico: deshacer la membresía que activó.
+      if (payment.membershipId && payment.prevMembership) {
+        // Fue una RENOVACIÓN: restaura el período previo exacto (snapshot).
+        const snap = payment.prevMembership as unknown as MembershipSnapshot;
+        await tx.membership.update({
+          where: { id: payment.membershipId },
+          data: {
+            planId: snap.planId,
+            startDate: new Date(snap.startDate),
+            endDate: new Date(snap.endDate),
+            status: snap.status,
+            priceAgreed: new Prisma.Decimal(snap.priceAgreed),
+            discountType: snap.discountType,
+            discountPercent:
+              snap.discountPercent == null ? null : new Prisma.Decimal(snap.discountPercent),
+            frozenDaysUsed: snap.frozenDaysUsed,
+            frozenUntil: snap.frozenUntil ? new Date(snap.frozenUntil) : null,
+          },
+        });
+      } else if (payment.membershipId) {
+        // Fue una ASIGNACIÓN: anula la membresía creada (cliente sin activa).
+        await tx.membership.update({
+          where: { id: payment.membershipId },
+          data: { status: 'CANCELLED' },
+        });
+      }
+
       await this.audit.record(
         {
           action: 'payment.void',
@@ -160,6 +273,8 @@ export class PaymentsService {
             amount: Number(payment.amount),
             receiptNumber: payment.receiptNumber,
             reason: input.reason,
+            membershipId: payment.membershipId,
+            reverted,
           },
         },
         tx,

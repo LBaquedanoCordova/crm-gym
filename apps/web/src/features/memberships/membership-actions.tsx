@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { MAX_FREEZE_DAYS_PER_PERIOD, freezeMembershipSchema } from '@crm-gym/shared';
+import {
+  MAX_FREEZE_DAYS_PER_PERIOD,
+  MIN_DAYS_TO_FREEZE,
+  freezeMembershipSchema,
+} from '@crm-gym/shared';
 import { Snowflake, Ban, RefreshCw, Plus, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -31,13 +35,19 @@ import { useCan } from '@/features/auth/use-can';
 import { CollectDialog } from '@/features/payments/collect-dialog';
 import type { RouterOutputs } from '@/features/auth/auth-types';
 
-type ClientDetail = RouterOutputs['clients']['getById'];
+type ClientDetail = RouterOutputs['clients']['getByCode'];
 
 interface Props {
   client: ClientDetail;
 }
 
-/** Acciones sobre la membresía del cliente, según su estado y el rol. */
+/**
+ * Acciones sobre la membresía del cliente, según su estado derivado y el rol:
+ * - Asignar: solo si NO hay membresía (o la última está anulada).
+ * - Renovar: siempre que exista una membresía (vigente o vencida).
+ * - Congelar: solo si está vigente y le quedan ≥ 7 días (flag `canFreeze` del back).
+ * - Reanudar: solo si está congelada.
+ */
 export function MembershipActions({ client }: Props) {
   const can = useCan();
   const [assignOpen, setAssignOpen] = useState(false);
@@ -45,13 +55,12 @@ export function MembershipActions({ client }: Props) {
   const [freezeOpen, setFreezeOpen] = useState(false);
 
   const current = client.currentMembership;
-  const hasActive = current != null && (current.status === 'ACTIVE' || current.status === 'FROZEN');
   const isFrozen = current?.status === 'FROZEN';
   const clientName = `${client.firstName} ${client.lastName}`;
 
   return (
     <div className="flex flex-wrap gap-2">
-      {!hasActive && can('membership:assign') && (
+      {current == null && can('membership:assign') && (
         <>
           <Button size="sm" onClick={() => setAssignOpen(true)}>
             <Plus className="h-4 w-4" aria-hidden />
@@ -67,7 +76,7 @@ export function MembershipActions({ client }: Props) {
         </>
       )}
 
-      {hasActive && current && (
+      {current && (
         <>
           {can('membership:renew') && (
             <>
@@ -88,36 +97,45 @@ export function MembershipActions({ client }: Props) {
           )}
           {can('membership:freeze') &&
             (isFrozen ? (
-              <ResumeAction membershipId={current.id} clientId={client.id} />
+              <ResumeAction membershipId={current.id} />
             ) : (
               <>
-                <Button size="sm" variant="outline" onClick={() => setFreezeOpen(true)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!current.canFreeze}
+                  title={
+                    current.canFreeze
+                      ? undefined
+                      : `Solo se puede congelar con al menos ${MIN_DAYS_TO_FREEZE} días de vigencia.`
+                  }
+                  onClick={() => setFreezeOpen(true)}
+                >
                   <Snowflake className="h-4 w-4" aria-hidden />
                   Congelar
                 </Button>
-                <FreezeDialog
-                  membershipId={current.id}
-                  remainingDays={MAX_FREEZE_DAYS_PER_PERIOD - current.frozenDaysUsed}
-                  clientId={client.id}
-                  open={freezeOpen}
-                  onOpenChange={setFreezeOpen}
-                />
+                {current.canFreeze && (
+                  <FreezeDialog
+                    membershipId={current.id}
+                    remainingDays={MAX_FREEZE_DAYS_PER_PERIOD - current.frozenDaysUsed}
+                    open={freezeOpen}
+                    onOpenChange={setFreezeOpen}
+                  />
+                )}
               </>
             ))}
-          {can('membership:cancel') && (
-            <CancelAction membershipId={current.id} clientId={client.id} />
-          )}
+          {can('membership:cancel') && <CancelAction membershipId={current.id} />}
         </>
       )}
     </div>
   );
 }
 
-function ResumeAction({ membershipId, clientId }: { membershipId: string; clientId: string }) {
+function ResumeAction({ membershipId }: { membershipId: string }) {
   const utils = trpc.useUtils();
   const mutation = trpc.memberships.resume.useMutation({
     onSuccess: async () => {
-      await utils.clients.getById.invalidate({ id: clientId });
+      await utils.clients.invalidate();
       await utils.memberships.list.invalidate();
       toast.success('Membresía reanudada.');
     },
@@ -140,13 +158,11 @@ function ResumeAction({ membershipId, clientId }: { membershipId: string; client
 function FreezeDialog({
   membershipId,
   remainingDays,
-  clientId,
   open,
   onOpenChange,
 }: {
   membershipId: string;
   remainingDays: number;
-  clientId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -163,7 +179,7 @@ function FreezeDialog({
 
   const mutation = trpc.memberships.freeze.useMutation({
     onSuccess: async () => {
-      await utils.clients.getById.invalidate({ id: clientId });
+      await utils.clients.invalidate();
       await utils.memberships.list.invalidate();
       toast.success('Membresía congelada.');
       onOpenChange(false);
@@ -209,11 +225,11 @@ function FreezeDialog({
   );
 }
 
-function CancelAction({ membershipId, clientId }: { membershipId: string; clientId: string }) {
+function CancelAction({ membershipId }: { membershipId: string }) {
   const utils = trpc.useUtils();
   const mutation = trpc.memberships.cancel.useMutation({
     onSuccess: async () => {
-      await utils.clients.getById.invalidate({ id: clientId });
+      await utils.clients.invalidate();
       await utils.memberships.list.invalidate();
       toast.success('Membresía anulada.');
     },

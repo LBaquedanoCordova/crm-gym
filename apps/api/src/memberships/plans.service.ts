@@ -15,7 +15,7 @@ export class PlansService {
   list(tenantId: string): Promise<MembershipPlan[]> {
     return this.prisma.db.membershipPlan.findMany({
       where: { tenantId },
-      orderBy: [{ isActive: 'desc' }, { durationDays: 'asc' }, { name: 'asc' }],
+      orderBy: [{ isActive: 'desc' }, { durationValue: 'asc' }, { name: 'asc' }],
     });
   }
 
@@ -27,7 +27,8 @@ export class PlansService {
             tenantId,
             name: input.name,
             kind: input.kind,
-            durationDays: input.durationDays,
+            durationUnit: input.durationUnit,
+            durationValue: input.durationValue,
             price: new Prisma.Decimal(input.price),
             isActive: input.isActive,
           },
@@ -52,7 +53,8 @@ export class PlansService {
           data: {
             name: input.name,
             kind: input.kind,
-            durationDays: input.durationDays,
+            durationUnit: input.durationUnit,
+            durationValue: input.durationValue,
             price: new Prisma.Decimal(input.price),
             isActive: input.isActive,
           },

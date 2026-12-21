@@ -1,4 +1,5 @@
 import { PAYMENT_METHOD_LABELS, type PaymentMethod, type PaymentStatus } from '@crm-gym/shared';
+import { toYmdOrNull } from '../common/utils/time.js';
 import type {
   CashExpense,
   CashRegisterSession,
@@ -20,6 +21,7 @@ function fullName(actor: Actor): string | null {
 export type PaymentWithRelations = Payment & {
   client?: Pick<Client, 'firstName' | 'lastName' | 'documentNumber'> | null;
   membership?: (Membership & { plan: Pick<MembershipPlan, 'name'> }) | null;
+  plan?: Pick<MembershipPlan, 'name'> | null;
   collectedBy?: Actor;
   voidedBy?: Actor;
 };
@@ -34,6 +36,9 @@ export interface PublicPayment {
   clientId: string | null;
   clientName: string | null;
   planName: string | null;
+  /** Período de vigencia que este cobro pagó (YYYY-MM-DD, inclusive). */
+  periodStart: string | null;
+  periodEnd: string | null;
   collectedByName: string | null;
   voidedByName: string | null;
   voidReason: string | null;
@@ -51,7 +56,9 @@ export function toPublicPayment(payment: PaymentWithRelations): PublicPayment {
     status: payment.status,
     clientId: payment.clientId,
     clientName: payment.client ? `${payment.client.firstName} ${payment.client.lastName}` : null,
-    planName: payment.membership?.plan.name ?? null,
+    planName: payment.plan?.name ?? payment.membership?.plan.name ?? null,
+    periodStart: toYmdOrNull(payment.periodStart),
+    periodEnd: toYmdOrNull(payment.periodEnd),
     collectedByName: fullName(payment.collectedBy ?? null),
     voidedByName: fullName(payment.voidedBy ?? null),
     voidReason: payment.voidReason,
@@ -64,6 +71,7 @@ export function toPublicPayment(payment: PaymentWithRelations): PublicPayment {
 export type PaymentForReceipt = Payment & {
   client: Pick<Client, 'firstName' | 'lastName' | 'documentType' | 'documentNumber'> | null;
   membership: (Membership & { plan: Pick<MembershipPlan, 'name'> }) | null;
+  plan: Pick<MembershipPlan, 'name'> | null;
   collectedBy: Actor;
 };
 
@@ -76,8 +84,9 @@ export interface ReceiptView {
   clientName: string | null;
   documentNumber: string | null;
   planName: string | null;
-  periodStart: Date | null;
-  periodEnd: Date | null;
+  /** Período que el cobro pagó (YYYY-MM-DD, inclusive). */
+  periodStart: string | null;
+  periodEnd: string | null;
   collectedByName: string | null;
 }
 
@@ -90,9 +99,9 @@ export function toReceiptView(payment: PaymentForReceipt): ReceiptView {
     methodLabel: PAYMENT_METHOD_LABELS[payment.method],
     clientName: payment.client ? `${payment.client.firstName} ${payment.client.lastName}` : null,
     documentNumber: payment.client?.documentNumber ?? null,
-    planName: payment.membership?.plan.name ?? null,
-    periodStart: payment.membership?.startDate ?? null,
-    periodEnd: payment.membership?.endDate ?? null,
+    planName: payment.plan?.name ?? payment.membership?.plan.name ?? null,
+    periodStart: toYmdOrNull(payment.periodStart),
+    periodEnd: toYmdOrNull(payment.periodEnd),
     collectedByName: fullName(payment.collectedBy),
   };
 }

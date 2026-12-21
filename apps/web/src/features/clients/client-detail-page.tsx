@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
-import { DISCOUNT_TYPE_LABELS, documentTypeLabel, membershipStatusLabel } from '@crm-gym/shared';
+import { documentTypeLabel } from '@crm-gym/shared';
 import { ArrowLeft, Pencil, RotateCcw, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,7 +27,7 @@ import { StateBadge } from '@/features/memberships/state-badge';
 import { ClientForm } from './client-form';
 
 export function ClientDetailPage() {
-  const { clientId } = useParams({ from: '/_authed/clients/$clientId' });
+  const { clientCode } = useParams({ from: '/_authed/clients/$clientCode' });
   const can = useCan();
   const [editOpen, setEditOpen] = useState(false);
   const {
@@ -35,7 +35,7 @@ export function ClientDetailPage() {
     isLoading,
     isError,
     error,
-  } = trpc.clients.getById.useQuery({ id: clientId });
+  } = trpc.clients.getByCode.useQuery({ code: clientCode });
 
   if (isLoading) {
     return (
@@ -153,14 +153,14 @@ export function ClientDetailPage() {
           </TabsContent>
 
           <TabsContent value="history">
-            {client.memberships.length === 0 ? (
+            {client.periods.length === 0 ? (
               <p className="py-8 text-center text-sm text-[var(--color-muted-foreground)]">
-                Sin membresías registradas.
+                Sin períodos registrados.
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
                 <table className="w-full text-left text-sm">
-                  <caption className="sr-only">Historial de membresías</caption>
+                  <caption className="sr-only">Historial de membresías (por período)</caption>
                   <thead className="border-b border-[var(--color-border)] text-xs uppercase text-[var(--color-muted-foreground)]">
                     <tr>
                       <th scope="col" className="px-4 py-3 font-medium">
@@ -173,30 +173,26 @@ export function ClientDetailPage() {
                         Precio
                       </th>
                       <th scope="col" className="px-4 py-3 font-medium">
-                        Descuento
-                      </th>
-                      <th scope="col" className="px-4 py-3 font-medium">
                         Estado
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {client.memberships.map((m) => (
+                    {client.periods.map((p) => (
                       <tr
-                        key={m.id}
+                        key={p.paymentId}
                         className="border-b border-[var(--color-border)] last:border-0"
                       >
-                        <td className="px-4 py-3">{m.planName}</td>
+                        <td className="px-4 py-3">{p.planName ?? '—'}</td>
                         <td className="px-4 py-3 text-[var(--color-muted-foreground)]">
-                          {formatDate(m.startDate)} — {formatDate(m.endDate)}
-                        </td>
-                        <td className="px-4 py-3">{formatCurrency(m.priceAgreed)}</td>
-                        <td className="px-4 py-3 text-[var(--color-muted-foreground)]">
-                          {m.discountType
-                            ? `${DISCOUNT_TYPE_LABELS[m.discountType]} (${m.discountPercent ?? 0}%)`
+                          {p.startDate && p.endDate
+                            ? `${formatDate(p.startDate)} — ${formatDate(p.endDate)}`
                             : '—'}
                         </td>
-                        <td className="px-4 py-3">{membershipStatusLabel(m.status)}</td>
+                        <td className="px-4 py-3">{formatCurrency(p.priceAgreed)}</td>
+                        <td className="px-4 py-3">
+                          <StateBadge state={p.state} />
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -218,8 +214,7 @@ function DeactivateClient({ clientId }: { clientId: string }) {
   const utils = trpc.useUtils();
   const mutation = trpc.clients.remove.useMutation({
     onSuccess: async () => {
-      await utils.clients.getById.invalidate({ id: clientId });
-      await utils.clients.list.invalidate();
+      await utils.clients.invalidate();
       toast.success('Cliente desactivado.');
     },
     onError: (error) => toast.error(error.message),
@@ -256,8 +251,7 @@ function ReactivateClient({ clientId }: { clientId: string }) {
   const utils = trpc.useUtils();
   const mutation = trpc.clients.reactivate.useMutation({
     onSuccess: async () => {
-      await utils.clients.getById.invalidate({ id: clientId });
-      await utils.clients.list.invalidate();
+      await utils.clients.invalidate();
       toast.success('Cliente reactivado.');
     },
     onError: (error) => toast.error(error.message),

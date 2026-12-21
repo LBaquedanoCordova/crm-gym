@@ -9,7 +9,7 @@ const updateMutate = vi.fn();
 vi.mock('@/lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      clients: { list: { invalidate: vi.fn() }, getById: { invalidate: vi.fn() } },
+      clients: { invalidate: vi.fn() },
     }),
     clients: {
       create: { useMutation: () => ({ mutate: createMutate, isPending: false }) },
