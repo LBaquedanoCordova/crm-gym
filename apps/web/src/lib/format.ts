@@ -14,6 +14,9 @@ const limaDayFormatter = new Intl.DateTimeFormat('es-PE', {
 // Columnas de solo-fecha (@db.Date) que el backend expone como 'YYYY-MM-DD'.
 const YMD_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+// Día de hoy en zona de Lima como 'YYYY-MM-DD' (en-CA ya emite ese formato).
+const limaYmdFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' });
+
 const timeFormatter = new Intl.DateTimeFormat('es-PE', {
   hour: '2-digit',
   minute: '2-digit',
@@ -35,6 +38,11 @@ export const WEEKDAY_LABELS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'
 /** Formatea un monto en soles (S/). */
 export function formatCurrency(value: number): string {
   return currencyFormatter.format(value);
+}
+
+/** Día de hoy en zona de Lima como 'YYYY-MM-DD' (p. ej. para acotar inputs de fecha). */
+export function limaTodayYmd(): string {
+  return limaYmdFormatter.format(new Date());
 }
 
 /**

@@ -20,11 +20,23 @@ const documentNumber = z
   .min(4, 'El documento es demasiado corto.')
   .max(20, 'El documento es demasiado largo.');
 
+/**
+ * Último instante válido para la fecha de nacimiento: medianoche UTC del día
+ * calendario actual en Lima. Las fechas del input llegan como medianoche UTC
+ * del día elegido, así que comparar contra este valor permite "hoy" y rechaza
+ * "mañana" sin desfase por la hora del día (evita el bug de comparar contra un
+ * instante UTC, que en la tarde/noche de Lima dejaba pasar el día siguiente).
+ */
+function todayInLimaAsUtc(): Date {
+  const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
+  return new Date(`${ymd}T00:00:00Z`);
+}
+
 const birthDate = optionalText(
   z.coerce
     .date()
     .min(new Date('1900-01-01'), 'Fecha de nacimiento inválida.')
-    .refine((value) => value.getTime() <= Date.now(), {
+    .refine((value) => value.getTime() <= todayInLimaAsUtc().getTime(), {
       message: 'La fecha de nacimiento no puede ser futura.',
     }),
 );

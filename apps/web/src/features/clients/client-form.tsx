@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { limaTodayYmd } from '@/lib/format';
 import {
   Select,
   SelectContent,
@@ -110,7 +111,11 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        // En edición no enfocamos ningún campo al abrir (evita el anillo de
+        // foco sobre "Nombres"); en alta se conserva el autofoco para agilizar.
+        onOpenAutoFocus={isEdit ? (event) => event.preventDefault() : undefined}
+      >
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Editar cliente' : 'Nuevo cliente'}</DialogTitle>
           <DialogDescription>
@@ -162,7 +167,7 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
               <Input
                 id="documentNumber"
                 aria-invalid={!!errors.documentNumber}
-                readOnly={isEdit}
+                disabled={isEdit}
                 {...register('documentNumber')}
               />
             </Field>
@@ -185,6 +190,7 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
                 <Input
                   id="birthDate"
                   type="date"
+                  max={limaTodayYmd()}
                   value={toDateInput(field.value)}
                   onChange={(event) => field.onChange(event.target.value || undefined)}
                 />
