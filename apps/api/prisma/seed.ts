@@ -24,6 +24,34 @@ const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) })
 const DEMO_SLUG = 'demo-gym';
 const DEMO_PASSWORD = 'Password123!';
 
+/**
+ * El seed reinicia el tenant demo con un DELETE en cascada antes de reinsertarlo.
+ * Este guard evita que esa operación destructiva corra contra una BD de
+ * producción o remota por accidente: aborta en `production` y, fuera de un host
+ * local, exige la confirmación explícita `SEED_ALLOW_RESET=true`.
+ */
+function assertSafeToReset(url: string | undefined): void {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'El seed no puede ejecutarse con NODE_ENV=production (borra datos del tenant demo).',
+    );
+  }
+  const host = (() => {
+    try {
+      return new URL(url ?? '').hostname;
+    } catch {
+      return '';
+    }
+  })();
+  const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  if (!isLocalHost && process.env.SEED_ALLOW_RESET !== 'true') {
+    throw new Error(
+      `El seed reinicia el tenant demo y la BD no es local (host: "${host}"). ` +
+        'Si es intencional, reejecuta con SEED_ALLOW_RESET=true.',
+    );
+  }
+}
+
 const DEMO_USERS: ReadonlyArray<{
   email: string;
   firstName: string;
@@ -262,10 +290,17 @@ async function seedCashAndAttendance(
 }
 
 async function main(): Promise<void> {
-  const tenant = await prisma.tenant.upsert({
-    where: { slug: DEMO_SLUG },
-    update: {},
-    create: { name: 'Gimnasio Demo', slug: DEMO_SLUG },
+  assertSafeToReset(connectionString);
+
+  // Reinicio del tenant demo: borrar la fila del tenant elimina en cascada todos
+  // sus datos (clientes, membresías, caja, asistencias, usuarios, auditoría), pues
+  // cada tabla tenant-scoped tiene onDelete: Cascade. Así el seed parte siempre de
+  // cero y es idempotente por construcción: los códigos quedan deterministas
+  // (C-0001…) sin riesgo de colisión con datos previos.
+  await prisma.tenant.deleteMany({ where: { slug: DEMO_SLUG } });
+
+  const tenant = await prisma.tenant.create({
+    data: { name: 'Gimnasio Demo', slug: DEMO_SLUG },
   });
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
@@ -296,16 +331,12 @@ async function main(): Promise<void> {
   const clients = [];
   for (const [index, client] of DEMO_CLIENTS.entries()) {
     const code = `C-${String(index + 1).padStart(4, '0')}`;
-    const row = await prisma.client.upsert({
-      where: {
-        tenantId_documentType_documentNumber: {
-          tenantId: tenant.id,
-          documentType: client.documentType,
-          documentNumber: client.documentNumber,
-        },
-      },
-      update: {},
-      create: { tenantId: tenant.id, code, accessCode: randomUUID(), ...client },
+    // El tenant se reinició al inicio, por lo que no hay clientes previos: creamos
+    // directamente con el código correlativo determinista (C-0001…) y un accessCode
+    // UUID inadivinable para el flujo público de acceso. La unicidad por tenant la
+    // garantiza @@unique([tenantId, code]).
+    const row = await prisma.client.create({
+      data: { tenantId: tenant.id, code, accessCode: randomUUID(), ...client },
     });
     clients.push(row);
   }
