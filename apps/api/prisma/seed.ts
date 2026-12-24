@@ -32,7 +32,9 @@ const DEMO_PASSWORD = 'Password123!';
  */
 function assertSafeToReset(url: string | undefined): void {
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('El seed no puede ejecutarse con NODE_ENV=production (borra datos del tenant demo).');
+    throw new Error(
+      'El seed no puede ejecutarse con NODE_ENV=production (borra datos del tenant demo).',
+    );
   }
   const host = (() => {
     try {
