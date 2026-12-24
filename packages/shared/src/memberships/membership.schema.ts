@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DISCOUNT_TYPES, MAX_FREEZE_DAYS_PER_PERIOD } from '../domain/membership.js';
+import { numericField } from '../internal/zod.js';
 
 /**
  * Contratos de operaciones sobre membresías: asignación, renovación,
@@ -8,10 +9,13 @@ import { DISCOUNT_TYPES, MAX_FREEZE_DAYS_PER_PERIOD } from '../domain/membership
  */
 
 const discountType = z.enum(DISCOUNT_TYPES, { message: 'Tipo de descuento inválido.' });
-const discountPercent = z
-  .number()
-  .min(0, 'El descuento no puede ser negativo.')
-  .max(100, 'El descuento no puede superar el 100%.');
+const discountPercent = numericField(
+  z
+    .number()
+    .min(0, 'El descuento no puede ser negativo.')
+    .max(100, 'El descuento no puede superar el 100%.')
+    .optional(),
+).optional();
 
 /** Si se indica un tipo de descuento, el porcentaje debe ser > 0 (y viceversa). */
 function enforceDiscountPair(
@@ -41,9 +45,9 @@ function enforceDiscountPair(
 // del sistema. Ver computeEndDate / PaymentsService.collect.
 const assignObject = z.object({
   clientId: z.string().uuid(),
-  planId: z.string().uuid(),
+  planId: z.string().uuid('Selecciona un plan.'),
   discountType: discountType.optional(),
-  discountPercent: discountPercent.optional(),
+  discountPercent,
 });
 
 export const assignMembershipSchema = assignObject.superRefine(enforceDiscountPair);
@@ -54,20 +58,22 @@ export type AssignMembershipInput = z.infer<typeof assignMembershipSchema>;
 export const renewMembershipSchema = z
   .object({
     membershipId: z.string().uuid(),
-    planId: z.string().uuid(),
+    planId: z.string().uuid('Selecciona un plan.'),
     discountType: discountType.optional(),
-    discountPercent: discountPercent.optional(),
+    discountPercent,
   })
   .superRefine(enforceDiscountPair);
 export type RenewMembershipInput = z.infer<typeof renewMembershipSchema>;
 
 export const freezeMembershipSchema = z.object({
   membershipId: z.string().uuid(),
-  days: z
-    .number()
-    .int('Los días deben ser un número entero.')
-    .min(1, 'Debe congelar al menos 1 día.')
-    .max(MAX_FREEZE_DAYS_PER_PERIOD, `Máximo ${MAX_FREEZE_DAYS_PER_PERIOD} días por período.`),
+  days: numericField(
+    z
+      .number({ message: 'Indica los días a congelar.' })
+      .int('Los días deben ser un número entero.')
+      .min(1, 'Debe congelar al menos 1 día.')
+      .max(MAX_FREEZE_DAYS_PER_PERIOD, `Máximo ${MAX_FREEZE_DAYS_PER_PERIOD} días por período.`),
+  ),
 });
 export type FreezeMembershipInput = z.infer<typeof freezeMembershipSchema>;
 

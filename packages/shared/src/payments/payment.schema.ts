@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DISCOUNT_TYPES } from '../domain/membership.js';
 import { COLLECT_OPERATIONS, PAYMENT_METHODS } from '../domain/payments.js';
+import { numericField } from '../internal/zod.js';
 
 /**
  * Contratos del cobro en caja. El cobro es atómico: activa (ASSIGN) o extiende
@@ -10,11 +11,17 @@ import { COLLECT_OPERATIONS, PAYMENT_METHODS } from '../domain/payments.js';
  */
 
 const discountType = z.enum(DISCOUNT_TYPES, { message: 'Tipo de descuento inválido.' });
-const discountPercent = z
-  .number()
-  .min(0, 'El descuento no puede ser negativo.')
-  .max(100, 'El descuento no puede superar el 100%.');
+// Opcional y tolerante a inputs vacíos (NaN/""→undefined): activar y desactivar
+// "aplicar descuento" en el formulario nunca deja un NaN que bloquee el envío.
+const discountPercent = numericField(
+  z
+    .number()
+    .min(0, 'El descuento no puede ser negativo.')
+    .max(100, 'El descuento no puede superar el 100%.')
+    .optional(),
+).optional();
 const method = z.enum(PAYMENT_METHODS, { message: 'Medio de pago inválido.' });
+const planId = z.string().uuid('Selecciona un plan.');
 
 /** Si se indica un tipo de descuento, el porcentaje debe ser > 0 (y viceversa). */
 function enforceDiscountPair(
@@ -48,21 +55,21 @@ const idempotencyKey = z.string().uuid('Clave de idempotencia inválida.');
 const collectAssign = z.object({
   operation: z.literal(COLLECT_OPERATIONS[0]), // 'ASSIGN'
   clientId: z.string().uuid(),
-  planId: z.string().uuid(),
+  planId,
   method,
   idempotencyKey,
   discountType: discountType.optional(),
-  discountPercent: discountPercent.optional(),
+  discountPercent,
 });
 
 const collectRenew = z.object({
   operation: z.literal(COLLECT_OPERATIONS[1]), // 'RENEW'
   membershipId: z.string().uuid(),
-  planId: z.string().uuid(),
+  planId,
   method,
   idempotencyKey,
   discountType: discountType.optional(),
-  discountPercent: discountPercent.optional(),
+  discountPercent,
 });
 
 /** Cobro de membresía (asignación o renovación) + registro de pago, atómico. */

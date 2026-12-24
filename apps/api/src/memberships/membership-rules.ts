@@ -159,6 +159,40 @@ export function applyFreeze(
   };
 }
 
+export interface ResumeReconciliation {
+  /** Vencimiento tras devolver los días de pausa no usados. */
+  newEndDate: Date;
+  /** Presupuesto de congelamiento usado en el período, tras la devolución. */
+  frozenDaysUsed: number;
+  /** Días de pausa realmente consumidos (0 … requestedDays). */
+  effectiveDays: number;
+}
+
+/**
+ * Reconcilia una pausa al salir de ella (reanudar, renovar o el job diario):
+ * cuenta solo los días realmente pausados (`now − freezeStart`, acotado a
+ * `[0, requestedDays]`) y DEVUELVE los no usados, tanto al vencimiento como al
+ * presupuesto de congelamiento del período. Reanudar el mismo día ⇒ 0 usados ⇒
+ * el vencimiento vuelve al original; tras consumir todos los días ⇒ sin cambios.
+ * Es el contrapeso de `applyFreeze` (que pre-extiende por los días solicitados).
+ */
+export function reconcileResume(
+  endDate: Date,
+  frozenDaysUsed: number,
+  requestedDays: number,
+  freezeStart: Date,
+  now: Date,
+): ResumeReconciliation {
+  const elapsed = diffDays(now, freezeStart);
+  const effectiveDays = Math.min(Math.max(elapsed, 0), requestedDays);
+  const unused = requestedDays - effectiveDays;
+  return {
+    newEndDate: addDays(endDate, -unused),
+    frozenDaysUsed: frozenDaysUsed - unused,
+    effectiveDays,
+  };
+}
+
 export interface RenewalPeriod {
   startDate: Date;
   endDate: Date;

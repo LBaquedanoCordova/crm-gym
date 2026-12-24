@@ -102,11 +102,24 @@ export function CollectDialog({
     register,
     handleSubmit,
     reset,
+    setValue,
+    clearErrors,
     formState: { errors },
   } = useForm<CollectFormInput, unknown, CollectMembershipInput>({
     resolver: zodResolver(collectMembershipSchema),
     defaultValues: makeDefaults(),
   });
+
+  // Activar/desactivar "aplicar descuento". Al desactivar se limpian los campos
+  // (y sus errores) para que nunca quede un valor residual que bloquee continuar.
+  const toggleDiscount = (enabled: boolean) => {
+    setDiscountEnabled(enabled);
+    if (!enabled) {
+      setValue('discountType', undefined);
+      setValue('discountPercent', undefined);
+      clearErrors(['discountType', 'discountPercent']);
+    }
+  };
 
   // Al abrir, se reinicia el formulario con una clave de idempotencia nueva (una
   // por intento de cobro) y se vuelve al primer paso.
@@ -278,7 +291,7 @@ export function CollectDialog({
                     <input
                       type="checkbox"
                       checked={discountEnabled}
-                      onChange={(event) => setDiscountEnabled(event.target.checked)}
+                      onChange={(event) => toggleDiscount(event.target.checked)}
                       className="h-4 w-4 rounded border-[var(--color-input)]"
                     />
                     Aplicar descuento

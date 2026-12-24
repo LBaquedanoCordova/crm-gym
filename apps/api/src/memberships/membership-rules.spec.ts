@@ -11,6 +11,7 @@ import {
   computeEndDate,
   computeRenewal,
   deriveMembershipState,
+  reconcileResume,
 } from './membership-rules.js';
 
 // Fechas en UTC a granularidad de día (las membresías usan @db.Date).
@@ -166,6 +167,49 @@ describe('computeRenewal (renovación mensual)', () => {
     const result = computeRenewal(utc(2026, 5, 31), utc(2026, 6, 3), 'MONTH', 1);
     expect(result.startDate).toEqual(utc(2026, 6, 3));
     expect(result.endDate).toEqual(utc(2026, 7, 2));
+  });
+});
+
+describe('reconcileResume (devolución de días de congelamiento no usados)', () => {
+  // Caso del usuario: congela 7 el 21-dic (vigencia 20-ene → 27-ene) y reanuda el
+  // mismo día → no usó ninguno → vuelve a 20-ene.
+  it('reanudar el mismo día devuelve todos los días (vencimiento vuelve al original)', () => {
+    const result = reconcileResume(utc(2027, 1, 27), 7, 7, utc(2026, 12, 21), utc(2026, 12, 21));
+    expect(result.effectiveDays).toBe(0);
+    expect(result.frozenDaysUsed).toBe(0);
+    expect(result.newEndDate).toEqual(utc(2027, 1, 20));
+  });
+
+  // Usó 3 de 7: se devuelven 4 (al vencimiento y al presupuesto del período).
+  it('reanudar/renovar parcial cuenta solo los días pausados y devuelve el resto', () => {
+    // Congela 7 el 03-dic (vigencia 29-dic → 05-ene). Al 06-dic lleva 3 días.
+    const result = reconcileResume(utc(2027, 1, 5), 7, 7, utc(2026, 12, 3), utc(2026, 12, 6));
+    expect(result.effectiveDays).toBe(3);
+    expect(result.frozenDaysUsed).toBe(3); // 7 pedidos, usó 3 → devuelve 4 → 7 - 4
+    expect(result.newEndDate).toEqual(utc(2027, 1, 1)); // 05-ene - 4 días = 01-ene
+  });
+
+  it('si ya consumió todos los días pausados, no devuelve nada', () => {
+    // Congela 7 el 03-dic; al 15-dic ya pasaron los 7 (frozenUntil 10-dic).
+    const result = reconcileResume(utc(2027, 1, 5), 7, 7, utc(2026, 12, 3), utc(2026, 12, 15));
+    expect(result.effectiveDays).toBe(7);
+    expect(result.frozenDaysUsed).toBe(7);
+    expect(result.newEndDate).toEqual(utc(2027, 1, 5));
+  });
+
+  it('acumulado: devuelve los no usados del presupuesto del período', () => {
+    // frozenDaysUsed previo = 5 (una pausa de 2 + esta de 3), esta pausa pidió 3,
+    // usó 1 → devuelve 2 → frozenDaysUsed 3, vencimiento -2.
+    const result = reconcileResume(utc(2027, 1, 10), 5, 3, utc(2026, 12, 20), utc(2026, 12, 21));
+    expect(result.effectiveDays).toBe(1);
+    expect(result.frozenDaysUsed).toBe(3);
+    expect(result.newEndDate).toEqual(utc(2027, 1, 8));
+  });
+
+  it('nunca cuenta días negativos (reanudar antes del inicio de la pausa)', () => {
+    const result = reconcileResume(utc(2027, 1, 5), 7, 7, utc(2026, 12, 3), utc(2026, 12, 1));
+    expect(result.effectiveDays).toBe(0);
+    expect(result.newEndDate).toEqual(utc(2026, 12, 29)); // 05-ene - 7
   });
 });
 

@@ -221,7 +221,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 **Aviso de riesgo de abandono:** el sistema arma la lista de clientes sin asistir (7 días) → el staff los contacta por `wa.me` (semiautomático).
 
-**Congelamiento de membresía:** dueño/admin selecciona al cliente → **solo si a la membresía le quedan 7 días o más de vigencia** indica los días a congelar (máx. 7 por período) → el sistema extiende el vencimiento por esos días → queda registrado en el historial. Si quedan menos de 7 días, la opción no está disponible.
+**Congelamiento de membresía:** dueño/admin selecciona al cliente → **solo si a la membresía le quedan 7 días o más de vigencia** indica los días a congelar (máx. 7 por período) → el sistema extiende el vencimiento por esos días → queda registrado en el historial. Si quedan menos de 7 días, la opción no está disponible. Al **reanudar** (o al renovar) se cuentan solo los días realmente usados de la pausa y se **devuelven** los no usados: reanudar el mismo día deja el vencimiento como estaba antes de congelar.
 
 **Corrección de pago mal registrado:** dueño/admin ubica el pago → lo anula/corrige → el sistema **revierte la membresía** que ese pago había activado o renovado (la deja sin efecto si fue una activación, o restaura el período anterior si fue una renovación) → el cambio queda en el registro de auditoría y se refleja en el cierre de caja.
 
@@ -233,10 +233,10 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 - **Activación de membresía:** el pago debe ser **completo**; no hay pagos parciales ni cuotas. La activación y la renovación **solo** ocurren a través del cobro; nunca se activa una membresía sin su pago.
 - **Vigencia:** se cuenta en **meses calendario** y el último día válido es inclusive (paga el 1 → vence el último "mismo día" del período; ingresar al día siguiente ya requiere pagar). No se suman ni restan días por feriados.
-- **Inicio del período = día del pago.** No se permite registrar un pago con fecha anterior a hoy. En una renovación anticipada (la membresía aún vigente), el nuevo período encadena tras el vencimiento actual.
+- **Inicio del período = día del pago.** No se permite registrar un pago con fecha anterior a hoy. En una renovación anticipada (la membresía aún vigente), el nuevo período encadena tras el vencimiento actual. Si la membresía está congelada, primero se devuelven los días de pausa no usados y el nuevo período encadena tras ese vencimiento ya reconciliado.
 - **Una membresía activa** por cliente a la vez.
 - **Período de gracia:** 1 día tras el vencimiento; el cliente ingresa con alerta y, pasado ese día, se alerta/bloquea.
-- **Congelamiento:** solo si a la membresía le quedan **7 días o más** de vigencia; máximo 7 días por período; **extiende** la fecha de vencimiento por esos días; solo lo autoriza dueño/admin.
+- **Congelamiento:** solo si a la membresía le quedan **7 días o más** de vigencia; máximo 7 días por período; **extiende** la fecha de vencimiento por esos días; solo lo autoriza dueño/admin. Al reanudar o renovar se **devuelven** los días de pausa no usados (solo cuentan los días realmente congelados).
 - **Riesgo de abandono:** cliente que lleva **7 días** sin asistir.
 - **Descuentos:** solo dueño/admin pueden aplicarlos (recepción no).
 - **Documento del cliente:** el tipo y número de documento no se editan tras crear la ficha.

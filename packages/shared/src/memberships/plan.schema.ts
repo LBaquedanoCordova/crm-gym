@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MEMBERSHIP_PLAN_KINDS, PLAN_DURATION_UNITS } from '../domain/membership.js';
+import { numericField } from '../internal/zod.js';
 
 /**
  * Contratos del catálogo de planes de membresía. Planes y precios configurables
@@ -13,15 +14,19 @@ const planObject = z.object({
   name: z.string().trim().min(1, 'El nombre del plan es requerido.').max(80),
   kind: z.enum(MEMBERSHIP_PLAN_KINDS, { message: 'Tipo de plan inválido.' }),
   durationUnit: z.enum(PLAN_DURATION_UNITS, { message: 'Unidad de duración inválida.' }),
-  durationValue: z
-    .number()
-    .int('La duración debe ser un número entero.')
-    .min(1, 'La duración mínima es 1.')
-    .max(3660, 'La duración es demasiado larga.'),
-  price: z
-    .number()
-    .min(0, 'El precio no puede ser negativo.')
-    .max(99999.99, 'El precio es demasiado alto.'),
+  durationValue: numericField(
+    z
+      .number({ message: 'La duración es requerida.' })
+      .int('La duración debe ser un número entero.')
+      .min(1, 'La duración mínima es 1.')
+      .max(3660, 'La duración es demasiado larga.'),
+  ),
+  price: numericField(
+    z
+      .number({ message: 'El precio es requerido.' })
+      .min(0, 'El precio no puede ser negativo.')
+      .max(99999.99, 'El precio es demasiado alto.'),
+  ),
   isActive: z.boolean().default(true),
 });
 

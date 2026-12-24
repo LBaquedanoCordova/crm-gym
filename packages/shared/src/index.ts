@@ -3,6 +3,16 @@
 // dependencias de runtime del backend ni del frontend, para poder consumirse
 // desde ambos lados.
 
+// i18n: locale español global para Zod. Fija los mensajes por defecto (tipos,
+// NaN, uuid, etc.) en español para TODO mensaje sin texto propio, en back y
+// front (importar este paquete aplica la config). Los mensajes específicos de
+// cada schema tienen mayor precedencia y se conservan. Resuelto en cada parse,
+// por lo que no depende del orden de importación.
+import { z } from 'zod';
+import { es } from 'zod/locales';
+
+z.config(es());
+
 // Auth
 export * from './auth/login.schema.js';
 

@@ -1,15 +1,17 @@
 import { z } from 'zod';
-import { optionalText } from '../internal/zod.js';
+import { numericField, optionalText } from '../internal/zod.js';
 
 /**
  * Contratos de la caja: apertura con monto inicial, registro de egresos y
  * cierre/arqueo diario (definición de producto §5, §8). Montos en soles (S/).
  */
 
-const money = z
-  .number()
-  .min(0, 'El monto no puede ser negativo.')
-  .max(9_999_999.99, 'El monto es demasiado alto.');
+const money = numericField(
+  z
+    .number({ message: 'El monto es requerido.' })
+    .min(0, 'El monto no puede ser negativo.')
+    .max(9_999_999.99, 'El monto es demasiado alto.'),
+);
 
 /** Apertura de caja con monto inicial. Una sola caja abierta por negocio. */
 export const openCashSchema = z.object({
@@ -27,10 +29,12 @@ export type CloseCashInput = z.infer<typeof closeCashSchema>;
 
 /** Egreso de caja (salida de efectivo del turno; solo owner/admin). */
 export const registerExpenseSchema = z.object({
-  amount: z
-    .number()
-    .positive('El egreso debe ser mayor a 0.')
-    .max(9_999_999.99, 'El monto es demasiado alto.'),
+  amount: numericField(
+    z
+      .number({ message: 'El monto es requerido.' })
+      .positive('El egreso debe ser mayor a 0.')
+      .max(9_999_999.99, 'El monto es demasiado alto.'),
+  ),
   reason: z
     .string()
     .trim()

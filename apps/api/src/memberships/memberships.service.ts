@@ -18,6 +18,7 @@ import {
   canFreeze,
   computeEndDate,
   computeRenewal,
+  reconcileResume,
 } from './membership-rules.js';
 
 type MembershipWithRelations = Membership & { plan: MembershipPlan; client: Client };
@@ -42,6 +43,16 @@ export interface PreparedRenew {
   priceAgreed: number;
   discountType: DiscountType | null;
   discountPercent: number | null;
+  /**
+   * Reconciliación de una pausa abierta al renovar una membresía CONGELADA: se
+   * cierra el congelamiento devolviendo los días no usados (el nuevo período ya
+   * encadena desde el vencimiento reconciliado). Ausente si no estaba congelada.
+   */
+  freezeReconcile?: {
+    freezeId: string;
+    effectiveDays: number;
+    newEndDate: Date;
+  };
 }
 
 @Injectable()
@@ -183,9 +194,35 @@ export class MembershipsService {
     const plan = await this.getActivePlan(tenantId, input.planId);
     this.assertDiscountAllowed(input.discountType, input.discountPercent, canDiscount);
 
+    const now = limaToday();
+
+    // Si la membresía está congelada, se reconcilia primero (devolviendo los días
+    // de pausa no usados) y el nuevo período encadena desde el vencimiento
+    // reconciliado, no desde el extendido. Ver reconcileResume / modelo unificado.
+    let baseEndDate = membership.endDate;
+    let freezeReconcile: PreparedRenew['freezeReconcile'];
+    if (membership.status === 'FROZEN') {
+      const openFreeze = await this.findOpenFreeze(tenantId, membership.id);
+      if (openFreeze) {
+        const reconciled = reconcileResume(
+          membership.endDate,
+          membership.frozenDaysUsed,
+          openFreeze.days,
+          openFreeze.startDate,
+          now,
+        );
+        baseEndDate = reconciled.newEndDate;
+        freezeReconcile = {
+          freezeId: openFreeze.id,
+          effectiveDays: reconciled.effectiveDays,
+          newEndDate: reconciled.newEndDate,
+        };
+      }
+    }
+
     const { startDate, endDate } = computeRenewal(
-      membership.endDate,
-      limaToday(),
+      baseEndDate,
+      now,
       plan.durationUnit,
       plan.durationValue,
     );
@@ -198,6 +235,7 @@ export class MembershipsService {
       priceAgreed,
       discountType: input.discountType ?? null,
       discountPercent: input.discountPercent ?? null,
+      freezeReconcile,
     };
   }
 
@@ -208,6 +246,18 @@ export class MembershipsService {
     userId: string,
     prepared: PreparedRenew,
   ): Promise<Membership> {
+    // Cierra la pausa abierta al renovar una membresía congelada (historial fiel).
+    if (prepared.freezeReconcile) {
+      await tx.membershipFreeze.update({
+        where: { id: prepared.freezeReconcile.freezeId },
+        data: {
+          resumedAt: limaToday(),
+          effectiveDays: prepared.freezeReconcile.effectiveDays,
+          newEndDate: prepared.freezeReconcile.newEndDate,
+        },
+      });
+    }
+
     const updated = await tx.membership.update({
       where: { id: prepared.membership.id },
       data: {
@@ -220,6 +270,7 @@ export class MembershipsService {
         discountPercent:
           prepared.discountPercent == null ? null : new Prisma.Decimal(prepared.discountPercent),
         frozenDaysUsed: 0, // nuevo período: se reinicia el presupuesto de congelamiento
+        frozenUntil: null, // si venía congelada, la pausa queda cerrada
       },
     });
     await this.audit.record(
@@ -245,7 +296,8 @@ export class MembershipsService {
     input: FreezeMembershipInput,
   ): Promise<Membership> {
     const membership = await this.getMembership(tenantId, input.membershipId);
-    if (!canFreeze(limaToday(), membership.endDate, membership.status, MIN_DAYS_TO_FREEZE)) {
+    const today = limaToday();
+    if (!canFreeze(today, membership.endDate, membership.status, MIN_DAYS_TO_FREEZE)) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: `Solo se puede congelar una membresía vigente con al menos ${MIN_DAYS_TO_FREEZE} días restantes.`,
@@ -259,7 +311,7 @@ export class MembershipsService {
         input.days,
         membership.frozenDaysUsed,
         MAX_FREEZE_DAYS_PER_PERIOD,
-        limaToday(),
+        today,
       );
     } catch (error) {
       throw new TRPCError({
@@ -283,6 +335,7 @@ export class MembershipsService {
           tenantId,
           membershipId: membership.id,
           days: input.days,
+          startDate: today,
           previousEndDate: membership.endDate,
           newEndDate: result.newEndDate,
           createdById: userId,
@@ -307,10 +360,12 @@ export class MembershipsService {
   }
 
   /**
-   * Reanuda manualmente una membresía pausada (FROZEN → ACTIVE), limpiando la
-   * ventana de pausa. El vencimiento ya quedó extendido al congelar, así que no
-   * se recalcula. (La reanudación por fecha ya opera en el estado derivado; esto
-   * normaliza el estado almacenado antes de que lo haga el job diario de Fase 3.)
+   * Reanuda manualmente una membresía pausada (FROZEN → ACTIVE) y RECONCILIA: se
+   * cuentan solo los días realmente pausados (`now − startDate` de la pausa) y se
+   * DEVUELVEN los no usados, tanto al vencimiento como al presupuesto del período
+   * (reanudar el mismo día ⇒ el vencimiento vuelve al original). Si no hay un
+   * registro de pausa abierto (legado), solo se normaliza el estado. Todo en una
+   * sola transacción. Ver reconcileResume / modelo unificado.
    */
   async resume(tenantId: string, userId: string, membershipId: string): Promise<Membership> {
     const membership = await this.getMembership(tenantId, membershipId);
@@ -320,16 +375,66 @@ export class MembershipsService {
         message: 'La membresía no está congelada.',
       });
     }
+    const now = limaToday();
+    const openFreeze = await this.findOpenFreeze(tenantId, membership.id);
+    const reconciled = openFreeze
+      ? reconcileResume(
+          membership.endDate,
+          membership.frozenDaysUsed,
+          openFreeze.days,
+          openFreeze.startDate,
+          now,
+        )
+      : null;
+
     return this.prisma.withTenant(tenantId, async (tx) => {
       const updated = await tx.membership.update({
         where: { id: membership.id },
-        data: { status: 'ACTIVE', frozenUntil: null },
+        data: reconciled
+          ? {
+              status: 'ACTIVE',
+              frozenUntil: null,
+              endDate: reconciled.newEndDate,
+              frozenDaysUsed: reconciled.frozenDaysUsed,
+            }
+          : { status: 'ACTIVE', frozenUntil: null },
       });
+      if (openFreeze && reconciled) {
+        await tx.membershipFreeze.update({
+          where: { id: openFreeze.id },
+          data: {
+            resumedAt: now,
+            effectiveDays: reconciled.effectiveDays,
+            newEndDate: reconciled.newEndDate,
+          },
+        });
+      }
       await this.audit.record(
-        { action: 'membership.resume', entity: 'membership', entityId: membership.id, userId },
+        {
+          action: 'membership.resume',
+          entity: 'membership',
+          entityId: membership.id,
+          userId,
+          ...(reconciled
+            ? {
+                metadata: {
+                  effectiveDays: reconciled.effectiveDays,
+                  newEndDate: reconciled.newEndDate.toISOString(),
+                },
+              }
+            : {}),
+        },
         tx,
       );
       return updated;
+    });
+  }
+
+  /** Último congelamiento abierto (sin reanudar) de una membresía, para reconciliar. */
+  private findOpenFreeze(tenantId: string, membershipId: string) {
+    return this.prisma.db.membershipFreeze.findFirst({
+      where: { tenantId, membershipId, resumedAt: null },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
