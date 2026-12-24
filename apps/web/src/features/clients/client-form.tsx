@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { limaTodayYmd } from '@/lib/format';
 import {
   Select,
   SelectContent,
@@ -80,8 +81,7 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
   }, [open, client, reset]);
 
   const onSuccess = async (message: string) => {
-    await utils.clients.list.invalidate();
-    if (client) await utils.clients.getById.invalidate({ id: client.id });
+    await utils.clients.invalidate();
     toast.success(message);
     onOpenChange(false);
   };
@@ -99,7 +99,11 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
 
   const onSubmit = handleSubmit((values) => {
     if (client) {
-      updateMutation.mutate({ ...values, id: client.id });
+      // El documento (tipo/número) es inmutable: no se envía en la edición.
+      const { documentType: _dt, documentNumber: _dn, ...editable } = values;
+      void _dt;
+      void _dn;
+      updateMutation.mutate({ ...editable, id: client.id });
     } else {
       createMutation.mutate(values);
     }
@@ -107,7 +111,11 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        // En edición no enfocamos ningún campo al abrir (evita el anillo de
+        // foco sobre "Nombres"); en alta se conserva el autofoco para agilizar.
+        onOpenAutoFocus={isEdit ? (event) => event.preventDefault() : undefined}
+      >
         <DialogHeader>
           <DialogTitle>{isEdit ? 'Editar cliente' : 'Nuevo cliente'}</DialogTitle>
           <DialogDescription>
@@ -135,7 +143,7 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
                 control={control}
                 name="documentType"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={field.onChange} disabled={isEdit}>
                     <SelectTrigger id="documentType" aria-invalid={!!errors.documentType}>
                       <SelectValue />
                     </SelectTrigger>
@@ -154,10 +162,12 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
               label="Número de documento"
               htmlFor="documentNumber"
               error={errors.documentNumber?.message}
+              hint={isEdit ? 'El documento no se puede modificar.' : undefined}
             >
               <Input
                 id="documentNumber"
                 aria-invalid={!!errors.documentNumber}
+                disabled={isEdit}
                 {...register('documentNumber')}
               />
             </Field>
@@ -180,6 +190,7 @@ export function ClientForm({ open, onOpenChange, client }: ClientFormProps) {
                 <Input
                   id="birthDate"
                   type="date"
+                  max={limaTodayYmd()}
                   value={toDateInput(field.value)}
                   onChange={(event) => field.onChange(event.target.value || undefined)}
                 />

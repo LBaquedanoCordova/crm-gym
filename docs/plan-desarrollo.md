@@ -181,7 +181,9 @@
 
 ---
 
-### Fase 2: Payments/Cash + Access/Attendance
+### Fase 2: Payments/Cash + Access/Attendance — ✅ Completa
+
+> **Estado (2026-12-12):** completa y verificada. Build, lint, typecheck, tests unit y de integración (RLS + flujos de caja/acceso) en verde. Ver "Refinamientos aplicados al cierre" al final de esta sección.
 
 **Alcance:**
 
@@ -229,6 +231,37 @@
 - El ingreso valida la vigencia y registra la asistencia (fecha/hora).
 - Si el cliente está vencido, se muestra alerta; dentro del período de gracia, recepción decide.
 - El riesgo de abandono detecta clientes sin asistir 7 días.
+
+**Refinamientos aplicados al cierre:**
+
+- **Cobro atómico unificado:** asignar/renovar membresía + registrar pago + generar recibo ocurren en **una sola transacción** (`PaymentsService.collect` sobre `withTenant`), exigiendo caja abierta. `MembershipsService` expone variantes `assignTx`/`renewTx` que reciben la transacción; los métodos públicos de Fase 1 siguen intactos. Evita membresías activas sin su pago (o pagos huérfanos) ante un fallo intermedio.
+- **Anulación ≠ egreso:** la **anulación** (void) de un pago mal registrado es una corrección auditada (`COMPLETED → VOIDED`): no devuelve dinero ni crea un egreso, simplemente ese pago deja de contar en el arqueo (solo suman los `COMPLETED`). El **egreso** es una salida real de efectivo, independiente. Ambos son de owner/admin.
+- **Una sola caja abierta por tenant:** garantizado en BD con índice único parcial `one_open_cash_session (tenant_id) WHERE status='OPEN'`; abrir una segunda caja se rechaza.
+- **Recibo interno correlativo:** `receiptNumber` correlativo por tenant (`@@unique([tenantId, receiptNumber])`), asignado dentro de la transacción del cobro (no tributario; la boleta electrónica SUNAT sigue en Fase 4).
+- **Check-in por código (QR) tipo teclado:** el ingreso acepta `accessCode` (lector QR que actúa como teclado, o tecleo manual) **o** búsqueda por nombre/documento; no requiere cámara (hardware opcional del negocio).
+- **Egresos y anulación solo owner/admin; caja operada por recepción:** recepción abre/cierra caja y cobra, pero no registra egresos ni anula pagos (acciones RBAC nuevas: `cash:read/open/close/expense`, `payment:read/collect/void`, `access:read/checkin`, `attendance:read`).
+- **Estadísticas de asistencia con Recharts adelantadas a Fase 2:** gráficos de horas pico y frecuencia por día (agregación por hora/día en zona de Lima). El dashboard de KPIs del negocio sigue en Fase 3; aquí solo los charts de asistencia.
+- **Snapshot de estado al ingresar:** cada asistencia guarda el `derivedState` de la membresía en el momento del check-in y el `result` (`ALLOWED/GRACE/DENIED`), para trazabilidad.
+
+**Refinamientos adicionales de cierre (reforzado, sin deuda hacia Fase 3):**
+
+- **Invariante de cobro reforzada:** `memberships.assign`/`renew` dejan de exponerse como mutaciones tRPC; la activación y la renovación operativas son **siempre** un cobro atómico (`payments.collect`, que exige caja abierta). Se conservan las variantes internas `assignTx`/`renewTx` del servicio (las usa el cobro) y los métodos de servicio para los tests. Así ya no existe ninguna vía de API para crear una membresía activa sin su pago.
+- **Cierre de caja endurecido:** todo el cierre ocurre dentro de la transacción — se re-lee la caja abierta, se computa el arqueo sobre el mismo `tx` (sin ventana para cobros/egresos concurrentes) y se cierra con _compare-and-set_ (`OPEN → CLOSED`) para que dos cierres simultáneos no se pisen (el segundo falla con mensaje claro).
+- **Recibo interno imprimible:** el diálogo del recibo tras el cobro ahora ofrece **Imprimir** (área aislada con reglas `@media print`, sin dependencias nuevas). La boleta electrónica SUNAT sigue en Fase 4.
+- **Consistencia de design system:** el resultado del check-in (ALLOWED/GRACE/DENIED) usa los tokens semánticos (`success`/`warning`/`destructive`) en lugar de colores crudos de Tailwind, coherente con `Badge`/`StateBadge` y correcto en modo claro/oscuro (el color nunca es el único indicador: icono + texto).
+- **"Quién cobró" visible:** la tabla de cobros del turno abierto muestra la columna _Cobró_ (dato ya presente en la vista del pago), además del recibo y el historial.
+
+**Refinamiento post-Fase 2 — sincronización end-to-end de fechas, membresías y pagos (2026-12-21):**
+
+Revisión line-by-line del flujo completo (clientes, planes, membresías, pagos/caja, acceso) a partir de observaciones de uso. Corrige cuatro causas raíz de desincronización entre frontend, backend y BD, con build/lint/typecheck, tests unitarios y de integración en verde y documentación alineada. Decisiones confirmadas por el dueño del producto:
+
+- **Fechas de solo-fecha sin desfase:** nacimiento y vigencia se guardaban bien en BD pero se mostraban un día antes por conversión de zona horaria al formatear. Ahora esas fechas viajan y se muestran como fecha-calendario (sin hora), uniformes en web, backend y BD.
+- **Vigencia por mes calendario (inclusive):** el plan deja de medirse en "días fijos" y pasa a meses calendario; paga el 1/12 → vence el 31/12, absorbiendo meses de 28/29/30/31. El pase diario es de un día. Planes existentes migrados automáticamente; membresías ya emitidas conservan su vencimiento.
+- **Estado unificado y gating correcto:** "Actual" e "Historial" muestran el mismo estado (derivado a la fecha de hoy), sin la contradicción "vencida/activa". Congelar solo se habilita con 7 días o más de vigencia restante.
+- **Pago sincronizado y sin backdating:** el inicio de la membresía es el día del pago; se quitó la fecha de inicio manual. El historial de períodos se arma desde los pagos, por lo que caja y membresía quedan alineados. "Pago seguro": resumen de confirmación antes de registrar + protección contra duplicados; la anulación revierte además la membresía que el cobro activó o renovó.
+- **UX de ficha:** URL amigable con código corto por negocio (p. ej. `C-0001`); el documento del cliente es inmutable tras la creación; validación de documento por tipo (DNI 8 dígitos; CE/pasaporte alfanuméricos, longitud flexible).
+
+Detalle técnico en `docs/arquitectura-tecnica.md` (§2, "Refinamientos post-Fase 2"); reglas de negocio en `docs/definicion-producto.md` (§5 y §8).
 
 ---
 

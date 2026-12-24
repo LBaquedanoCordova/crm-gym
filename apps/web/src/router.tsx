@@ -19,6 +19,10 @@ import { PlansPage } from '@/features/memberships/plans-page';
 import { MembershipsPage } from '@/features/memberships/memberships-page';
 import { UsersPage } from '@/features/users/users-page';
 import { AuditLogPage } from '@/features/audit/audit-log-page';
+import { CashPage } from '@/features/cash/cash-page';
+import { CheckinPage } from '@/features/access/checkin-page';
+import { AttendanceStatsPage } from '@/features/access/attendance-stats';
+import { FollowUpPage } from '@/features/follow-up/follow-up-page';
 
 function NotFound() {
   return (
@@ -102,7 +106,8 @@ const clientsRoute = createRoute({
 
 const clientDetailRoute = createRoute({
   getParentRoute: () => authedRoute,
-  path: '/clients/$clientId',
+  // URL amigable por código corto de negocio (p. ej. /clients/C-0001).
+  path: '/clients/$clientCode',
   beforeLoad: requireAction('client:read'),
   component: ClientDetailPage,
 });
@@ -135,6 +140,34 @@ const auditRoute = createRoute({
   component: AuditLogPage,
 });
 
+const cashRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/cash',
+  beforeLoad: requireAction('cash:read'),
+  component: CashPage,
+});
+
+const checkinRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/checkin',
+  beforeLoad: requireAction('access:checkin'),
+  component: CheckinPage,
+});
+
+const followUpRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/follow-up',
+  beforeLoad: requireAction('attendance:read'),
+  component: FollowUpPage,
+});
+
+const attendanceRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/attendance',
+  beforeLoad: requireAction('attendance:read'),
+  component: AttendanceStatsPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   authedRoute.addChildren([
@@ -145,6 +178,10 @@ const routeTree = rootRoute.addChildren([
     membershipsRoute,
     usersRoute,
     auditRoute,
+    cashRoute,
+    checkinRoute,
+    followUpRoute,
+    attendanceRoute,
   ]),
 ]);
 

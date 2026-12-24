@@ -53,6 +53,43 @@ Una sola aplicación desplegable con módulos internos bien delimitados. Cada m�
 | Inventory     | Optional/Activable | Catálogo de productos, stock, ventas          |
 | Platform      | Core               | Gestión de tenants, configuración, onboarding |
 
+### Modelos de dominio — Fase 2 (Payments/Access)
+
+Payments y Access se implementan reutilizando los patrones del núcleo (RLS por `withTenant`, auditoría atómica en la misma transacción, vistas/mappers `Decimal → number`, estado de membresía derivado en lectura). Modelos nuevos (ver `apps/api/prisma/schema.prisma`):
+
+- **CashRegisterSession** — turno de caja: `openingAmount`, `openedBy/openedAt`, cierre con `countedCashAmount`/`expectedCashAmount`/`difference` (arqueo), `status (OPEN|CLOSED)`. **Invariante:** una sola caja `OPEN` por tenant, garantizada en BD con índice único parcial `one_open_cash_session (tenant_id) WHERE status='OPEN'`.
+- **Payment** — cobro: `cashSessionId`, `clientId?`, `membershipId?`, `amount`, `method (CASH|YAPE|PLIN)`, `status (COMPLETED|VOIDED)`, `collectedById` ("quién cobró"), `receiptNumber` (correlativo interno por tenant, `@@unique([tenantId, receiptNumber])`), campos de anulación (`voidedById/voidedAt/voidReason`). El recibo es **no tributario**; la boleta electrónica SUNAT sigue en **Fase 4**.
+- **CashExpense** — egreso: salida real de efectivo (`amount`, `reason`, `createdBy`), independiente de la anulación.
+- **Attendance** — asistencia/check-in: `clientId`, `membershipId?`, `checkedInAt` (con hora, para horas pico), `method (MANUAL|QR)`, `result (ALLOWED|GRACE|DENIED)`, `derivedState` (snapshot del estado de la membresía al ingresar).
+
+**Cobro atómico (decisión):** `PaymentsService.collect` ejecuta asignar/renovar membresía + crear `Payment` + asignar `receiptNumber` + auditoría en **una sola transacción** (`withTenant`), exigiendo caja `OPEN`. `MembershipsService` expone variantes `assignTx`/`renewTx` que reciben la transacción. La activación y la renovación **solo** se exponen a la SPA vía el cobro atómico: `memberships.assign`/`renew` no son procedimientos tRPC (se conservan como métodos internos del servicio, usados por el cobro y los tests). Así nunca queda una membresía activa sin su pago ni un pago huérfano, y no existe una vía de API que lo eluda.
+
+**Anulación (void) ≠ egreso:** anular un pago mal registrado es una corrección auditada (`COMPLETED → VOIDED`) que **no** devuelve dinero ni genera egreso; el pago deja de contar en el arqueo (solo suman los `COMPLETED`). El egreso es una salida de efectivo real e independiente. Ambas acciones son de owner/admin.
+
+**Arqueo:** `expectedCash = openingAmount + Σ(cobros CASH COMPLETED) − Σ(egresos)`; al cerrar, `difference = countedCash − expectedCash` (faltante/sobrante). Los totales digitales (Yape/Plin) se reportan aparte. Lógica pura y testeada en `cash-arqueo.ts`.
+
+**Acceso y asistencia:** el check-in acepta `accessCode` (lector QR tipo teclado o tecleo manual) o búsqueda por nombre/documento; `validateAccess` deriva `ALLOWED/GRACE/DENIED` del estado de la membresía (gracia → recepción decide). Las estadísticas (horas pico, frecuencia por día) agregan asistencias por hora/día en zona de Lima y se grafican con Recharts. El riesgo de abandono se calcula sin job (umbral `ABANDONMENT_RISK_DAYS = 7` en `@crm-gym/shared`); el job diario llega en Fase 3.
+
+### Refinamientos post-Fase 2 (sincronización de fechas y pagos)
+
+Migración `20261220000000_phase2_date_membership_refinements` (hand-written) + cambios transversales para dejar el flujo fecha/membresía/pago coherente end-to-end:
+
+- **Vigencia por unidad.** El plan deja de guardar `durationDays` y pasa a `durationUnit (DAY|MONTH)` + `durationValue`. `computeEndDate` (en `membership-rules.ts`) calcula el vencimiento **inclusive**: `MONTH` = `addMonths(start, n) − 1 día` (mes calendario: 1/12 → 31/12; absorbe 28/29/30/31 por anclarse a meses); `DAY` = `start + (n − 1)` (el pase diario es `DAY/1`). Migración de planes existentes: 30→MONTH/1, 90→MONTH/3, 180→MONTH/6, 365→MONTH/12, 1→DAY/1, resto `DAY/n`.
+- **Fechas de solo-fecha sin desfase.** Las columnas `@db.Date` (`birthDate`, vigencia de membresía, períodos de pago) se exponen en las _views_ como **string `YYYY-MM-DD`** (`toYmd`/`toYmdOrNull`), no como `Date`. El frontend (`formatDate`) formatea ese string tal cual (sin conversión de zona) y usa un formateador de **día de Lima** solo para timestamps (creado, pagos, asistencias). Elimina el desfase de 1 día al formatear medianoche-UTC en zona Lima.
+- **Estado derivado unificado + gating.** "Actual" y "Historial" usan el mismo estado derivado (`deriveMembershipState`), no el `status` almacenado (no hay job hasta Fase 3). Congelar expone un flag `canFreeze` desde el backend (regla `MIN_DAYS_TO_FREEZE = 7`: solo `ACTIVE` con ≥7 días restantes); el servicio `freeze` valida con `canFreeze`, no solo con `status`.
+- **Cobro sin backdating y renovación encadenada.** El inicio de una asignación es siempre hoy (Lima); se eliminó el `startDate` del contrato de cobro. La renovación encadena tras el vencimiento si aún está vigente (`endActual + 1`), o arranca hoy si venció (`computeRenewal`).
+- **"Pago seguro".** El cobro añade **idempotencia** (`idempotencyKey` UUID del front, único por tenant `@@unique([tenantId, idempotencyKey])`; un segundo cobro con la misma clave devuelve el mismo pago sin duplicar) y un **paso de confirmación/resumen** en la UI antes de registrar. La **anulación (void)** pasa a ser **simétrica** al cobro atómico: en la misma transacción revierte la membresía que activó — ASSIGN → `CANCELLED`; RENEW → restaura el período previo desde un **snapshot** (`prev_membership` JSON) guardado al renovar; se bloquea si existe un cobro posterior sobre la misma membresía (la renovación es en sitio).
+- **Historial de membresías = períodos desde pagos.** La membresía sigue siendo una fila por cliente (renovación en sitio); cada `Payment` guarda el período que pagó (`period_start`/`period_end` `@db.Date` + `plan_id`) y el historial de la ficha se arma desde los cobros `COMPLETED`, por lo que membresía y pagos quedan sincronizados por diseño.
+- **Código corto de cliente.** `Client.code` (`C-0001`, correlativo por tenant, `@@unique([tenantId, code])`) es el identificador legible de la URL/ficha (`/clients/C-0001`, resuelto por `clients.getByCode`); la API interna sigue usando el `id` (uuid). El documento (tipo + número) es **inmutable** tras la creación.
+
+### Refinamientos post-Fase 2 (II): congelamiento reconciliado e i18n de validaciones
+
+Migración `20261224000000_phase2_freeze_resume_reconcile` (hand-written, aditiva) + cambios en la lógica de membresías y en los contratos compartidos:
+
+- **Modelo unificado de tiempo (freeze/reanudar/renovar).** `endDate` es el último día pagado válido. Congelar **pre-extiende** `endDate` por los días solicitados (`applyFreeze`) y fija `frozenUntil`. **Toda** salida de la pausa (reanudar manual, renovar o el futuro job diario) **reconcilia** con una única función pura `reconcileResume(endDate, frozenDaysUsed, requestedDays, freezeStart, now)`: cuenta solo los días realmente pausados (`now − freezeStart`, acotado a `[0, requestedDays]`) y **devuelve** los no usados, tanto al vencimiento como al presupuesto `frozenDaysUsed` del período. Reanudar el mismo día ⇒ 0 usados ⇒ el vencimiento vuelve al original; tras consumir todos los días ⇒ sin cambios. Desarrollada **test-first** (`membership-rules.spec.ts`).
+- **Persistencia de la pausa.** `MembershipFreeze` gana `start_date` (día de inicio de la pausa), `resumed_at` y `effective_days` (al salir de la pausa), para reconciliar y dejar el historial fiel. `resume` y `renewTx` leen el congelamiento abierto (`resumed_at IS NULL`), reconcilian y cierran el registro **en la misma transacción** (`withTenant`). Renovar una membresía congelada reconcilia primero y el nuevo período (`computeRenewal`) encadena desde el vencimiento reconciliado; `renewTx` reinicia `frozenDaysUsed=0` y limpia `frozenUntil`.
+- **i18n de validaciones (Zod v4).** `packages/shared` fija el locale español global (`z.config(es())` en `index.ts`), de modo que todo mensaje por defecto (tipos, `NaN`, `uuid`, etc.) sale en español en back y front; los mensajes específicos de cada schema conservan precedencia. Helper `numericField` (en `internal/zod.ts`) normaliza los inputs numéricos de formulario (`'' | null | NaN → undefined`) antes de validar: un numérico opcional vacío (p. ej. el porcentaje de descuento) ya no queda en `NaN` que bloquee el envío, y uno requerido muestra su mensaje en español. Se aplica a descuento, días de congelamiento, precio/duración de plan y montos de caja/egreso.
+
 ---
 
 ## 3. Multi-tenancy — Row-level security (RLS)
@@ -136,16 +173,16 @@ React puro con Vite como bundler. Sin framework encima (no SSR).
 
 ### Key libraries
 
-| Library               | Purpose                                            |
-| --------------------- | -------------------------------------------------- |
-| shadcn/ui + Radix     | Component library (accessible, customizable)       |
-| TanStack Table        | Data tables (clients, payments, attendance)        |
-| TanStack Router       | Client-side routing                                |
-| Recharts              | Dashboard charts                                   |
-| React Hook Form + Zod | Form management with validation                    |
-| @trpc/react-query     | tRPC client with React Query caching               |
-| Radix UI + sonner     | Primitivas accesibles (dialog, select, …) y toasts |
-| qrcode.react          | Render del QR del código de acceso del cliente     |
+| Library               | Purpose                                              |
+| --------------------- | ---------------------------------------------------- |
+| shadcn/ui + Radix     | Component library (accessible, customizable)         |
+| TanStack Table        | Data tables (clients, payments, attendance)          |
+| TanStack Router       | Client-side routing                                  |
+| Recharts              | Gráficos (asistencia en Fase 2; dashboard en Fase 3) |
+| React Hook Form + Zod | Form management with validation                      |
+| @trpc/react-query     | tRPC client with React Query caching                 |
+| Radix UI + sonner     | Primitivas accesibles (dialog, select, …) y toasts   |
+| qrcode.react          | Render del QR del código de acceso del cliente       |
 
 > Las primitivas `shadcn/ui` se mantienen **a mano** en `apps/web/src/components/ui/` (no hay CLI en el monorepo). `TanStack Table` se usa vía un wrapper `DataTable` propio (headless → render accesible controlado). `@tanstack/react-table` fijado a **v8** (la v9 es alpha con API distinta).
 
@@ -364,6 +401,7 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 - tRPC mapea el código de `TRPCError` al status HTTP automáticamente; el `errorFormatter` central expone `code` + `message` (+ errores Zod) sin stacktraces.
 - **RLS es el backstop a nivel de datos** (aislamiento por tenant), independiente del chequeo de permisos.
 - **Frontend:** los guards `beforeLoad` de TanStack Router replican el chequeo (redirigen ante 401 y ocultan/bloquean pantallas por rol, incluso por URL directa). El servidor siempre revalida: el guard del front es solo UX.
+- **Acciones de Fase 2:** `cash:read/open/close` (owner/admin/recepción), `cash:expense` (**solo owner/admin**), `payment:read/collect` (owner/admin/recepción), `payment:void` (**solo owner/admin**, anulación auditada), `access:read/checkin` (owner/admin/recepción) y `attendance:read` (owner/admin/recepción: listas de seguimiento y estadísticas). El descuento en el cobro reutiliza `membership:discount` (owner/admin). Recepción opera la caja de su turno y cobra, pero no registra egresos ni anula pagos.
 
 ### OWASP top 10 coverage
 

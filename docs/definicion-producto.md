@@ -106,18 +106,20 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 ### Clientes
 
 - Alta de cliente con nombres/apellidos, documento (DNI/CE/Pasaporte), teléfono/WhatsApp, correo y fecha de nacimiento. **Imprescindible**
-- Edición y consulta de la ficha del cliente. **Imprescindible**
+- Validación de documento según su tipo: DNI de 8 dígitos; carné de extranjería y pasaporte admiten hasta 12 caracteres alfanuméricos (sin exigir una longitud exacta, para no rechazar documentos válidos). **Imprescindible**
+- Edición y consulta de la ficha del cliente. El **tipo y número de documento no son editables** tras la creación (identifican al cliente y sostienen pagos, renovaciones y asistencias); un dato mal ingresado se corrige dando de baja y recreando la ficha. **Imprescindible**
+- Cada cliente tiene un **código corto legible** (p. ej. C-0001, correlativo por negocio) para identificarlo y compartir su ficha de forma amigable. **Imprescindible**
 - Historial completo (membresías, pagos y asistencias). **Imprescindible**
 - Búsqueda rápida del cliente por nombre o documento. **Imprescindible**
 
 ### Membresías
 
-- Catálogo de planes por tiempo (mensual, trimestral, semestral, anual). **Imprescindible**
-- Pase diario (walk-in). **Imprescindible**
+- Catálogo de planes por tiempo (mensual, trimestral, semestral, anual). La vigencia se cuenta en **meses calendario**: paga el 1/12 → vence el 31/12 (ingresar el 1/01 ya requiere pagar); paga el 1/02 → vence el 28/02; paga el 1/06 → vence el 30/06. Absorbe meses de 28/29/30/31 días sin sumar ni restar días por feriados (lo acordado con recepción se maneja fuera del sistema). **Imprescindible**
+- Pase diario (walk-in): vigencia de un día. **Imprescindible**
 - Planes y precios configurables por cada negocio. **Imprescindible**
 - Una sola membresía activa por cliente. **Imprescindible**
 - Congelamiento/pausa de membresía con sus reglas. **Imprescindible**
-- Renovación de membresía (cliente existente que paga otro período). **Imprescindible**
+- Renovación de membresía (cliente existente que paga otro período). La fecha de inicio del nuevo período es el **día del pago** si la membresía ya venció; si aún está vigente (renovación anticipada), el nuevo período **encadena** tras el vencimiento actual, sin perder los días pagados. **Imprescindible**
 - Descuentos/promociones (referidos, corporativos, estudiantes). **Imprescindible**
 - Control de vencimientos: marcar por vencer y vencido/moroso. **Imprescindible**
 
@@ -129,7 +131,8 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - Registro de egresos de caja. **Imprescindible**
 - Cierre/arqueo de caja diario. **Imprescindible**
 - Registro de "quién cobró" (usuario que registró el pago). **Imprescindible**
-- Corrección/anulación de pago mal registrado (auditada, solo dueño/admin). **Imprescindible**
+- **Registro de pago confirmado ("pago seguro"):** antes de registrar, el sistema muestra un resumen (cliente, plan, vigencia resultante, medio y monto) y exige confirmación; el monto lo calcula el sistema desde el plan (no se teclea) y un mismo cobro no se duplica por doble clic. El inicio de la membresía es siempre el día del pago (no se permite fechar un pago en el pasado). **Imprescindible**
+- Corrección/anulación de pago mal registrado (auditada, solo dueño/admin). Al anular, el sistema **revierte también la membresía** que ese pago activó o renovó, para que nunca quede una membresía activa sin su pago. **Imprescindible**
 - Aplicación de descuentos (solo dueño/admin). **Imprescindible**
 - **Boleta electrónica SUNAT emitida en caja** al momento del pago. **Imprescindible (si el negocio la activa)** · **[Servicio externo]** · activable por negocio
 - Integración con pasarela de pago para cobro en línea. **Futura**
@@ -208,9 +211,9 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 **Alta de cliente:** recepción busca si ya existe → si no, crea la ficha (nombres, documento, teléfono/WhatsApp, correo, fecha de nacimiento) → asigna un plan → registra el pago completo → la membresía queda activa con su fecha de vencimiento → **el sistema envía automáticamente el mensaje de bienvenida por WhatsApp**.
 
-**Venta/renovación de membresía:** se ubica al cliente → se selecciona el plan (o se renueva el actual) → si corresponde, dueño/admin aplica descuento → se registra el pago completo → se actualiza/extiende la fecha de vencimiento → se emite boleta electrónica (si el negocio la tiene activa) o recibo interno → **el sistema envía automáticamente la confirmación de pago por WhatsApp**.
+**Venta/renovación de membresía:** se ubica al cliente → se selecciona el plan (o se renueva el actual) → si corresponde, dueño/admin aplica descuento → el sistema muestra el **resumen para confirmar** (cliente, plan, vigencia resultante, medio y monto) → al confirmar, se registra el pago completo y se calcula el período (inicio = día del pago; en renovación anticipada encadena tras el vencimiento) → se emite boleta electrónica (si el negocio la tiene activa) o recibo interno → **el sistema envía automáticamente la confirmación de pago por WhatsApp**.
 
-**Cobro (pago):** recepción registra el monto y el medio (efectivo o Yape/Plin) → queda asociado al cliente y al usuario que cobró → suma a la caja del día → si el negocio tiene boleta activa, se emite la boleta electrónica SUNAT; si no, se muestra/imprime el recibo interno → **confirmación automática por WhatsApp**.
+**Cobro (pago):** recepción selecciona cliente, plan y medio (efectivo o Yape/Plin) → el sistema calcula el monto y muestra el resumen a confirmar → al confirmar, el pago queda asociado al cliente y al usuario que cobró, activa/renueva la membresía con su período y suma a la caja del día → si el negocio tiene boleta activa, se emite la boleta electrónica SUNAT; si no, se muestra/imprime el recibo interno → **confirmación automática por WhatsApp**.
 
 **Recordatorio de vencimiento (automático):** una **tarea programada** revisa a diario los próximos vencimientos → **el sistema envía automáticamente el recordatorio por WhatsApp** al cliente.
 
@@ -218,9 +221,9 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 **Aviso de riesgo de abandono:** el sistema arma la lista de clientes sin asistir (7 días) → el staff los contacta por `wa.me` (semiautomático).
 
-**Congelamiento de membresía:** dueño/admin selecciona al cliente → indica los días a congelar (máx. 7 por período) → el sistema extiende el vencimiento por esos días → queda registrado en el historial.
+**Congelamiento de membresía:** dueño/admin selecciona al cliente → **solo si a la membresía le quedan 7 días o más de vigencia** indica los días a congelar (máx. 7 por período) → el sistema extiende el vencimiento por esos días → queda registrado en el historial. Si quedan menos de 7 días, la opción no está disponible. Al **reanudar** (o al renovar) se cuentan solo los días realmente usados de la pausa y se **devuelven** los no usados: reanudar el mismo día deja el vencimiento como estaba antes de congelar.
 
-**Corrección de pago mal registrado:** dueño/admin ubica el pago → lo anula/corrige → el cambio queda en el registro de auditoría y se refleja en el cierre de caja.
+**Corrección de pago mal registrado:** dueño/admin ubica el pago → lo anula/corrige → el sistema **revierte la membresía** que ese pago había activado o renovado (la deja sin efecto si fue una activación, o restaura el período anterior si fue una renovación) → el cambio queda en el registro de auditoría y se refleja en el cierre de caja.
 
 **Cierre de caja:** al abrir el turno se registra el monto inicial → durante el día se registran cobros y egresos → al cerrar, el sistema muestra el total esperado para el arqueo, con el detalle de quién cobró.
 
@@ -228,13 +231,16 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 ## 8. Reglas de negocio
 
-- **Activación de membresía:** el pago debe ser **completo**; no hay pagos parciales ni cuotas.
+- **Activación de membresía:** el pago debe ser **completo**; no hay pagos parciales ni cuotas. La activación y la renovación **solo** ocurren a través del cobro; nunca se activa una membresía sin su pago.
+- **Vigencia:** se cuenta en **meses calendario** y el último día válido es inclusive (paga el 1 → vence el último "mismo día" del período; ingresar al día siguiente ya requiere pagar). No se suman ni restan días por feriados.
+- **Inicio del período = día del pago.** No se permite registrar un pago con fecha anterior a hoy. En una renovación anticipada (la membresía aún vigente), el nuevo período encadena tras el vencimiento actual. Si la membresía está congelada, primero se devuelven los días de pausa no usados y el nuevo período encadena tras ese vencimiento ya reconciliado.
 - **Una membresía activa** por cliente a la vez.
 - **Período de gracia:** 1 día tras el vencimiento; el cliente ingresa con alerta y, pasado ese día, se alerta/bloquea.
-- **Congelamiento:** máximo 7 días por período; **extiende** la fecha de vencimiento por esos días; solo lo autoriza dueño/admin.
+- **Congelamiento:** solo si a la membresía le quedan **7 días o más** de vigencia; máximo 7 días por período; **extiende** la fecha de vencimiento por esos días; solo lo autoriza dueño/admin. Al reanudar o renovar se **devuelven** los días de pausa no usados (solo cuentan los días realmente congelados).
 - **Riesgo de abandono:** cliente que lleva **7 días** sin asistir.
 - **Descuentos:** solo dueño/admin pueden aplicarlos (recepción no).
-- **Corrección/anulación de pagos:** solo dueño/admin; queda en auditoría. No hay devolución de dinero.
+- **Documento del cliente:** el tipo y número de documento no se editan tras crear la ficha.
+- **Corrección/anulación de pagos:** solo dueño/admin; queda en auditoría. **No hay devolución de dinero**; anular es una corrección que, además, revierte la membresía que el pago había activado o renovado.
 - **Morosidad:** un cliente vencido queda marcado como moroso/vencido y su ingreso se restringe según el período de gracia.
 - **Caja:** se abre con monto inicial, admite egresos y se cierra con arqueo diario; cada movimiento registra al usuario responsable.
 - **Boleta electrónica:** se emite en caja al momento del pago presencial; es **activable por cada negocio** (incluida en el plan, sin costo extra). Para el negocio que no la active, se mantiene el recibo interno no tributario.

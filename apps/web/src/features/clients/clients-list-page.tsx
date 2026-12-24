@@ -135,7 +135,7 @@ export function ClientsListPage() {
             emptyMessage="No se encontraron clientes."
             getRowLabel={(row) => `Ver ficha de ${row.firstName} ${row.lastName}`}
             onRowClick={(row) =>
-              navigate({ to: '/clients/$clientId', params: { clientId: row.id } })
+              navigate({ to: '/clients/$clientCode', params: { clientCode: row.code } })
             }
           />
           {data && data.total > data.pageSize && (

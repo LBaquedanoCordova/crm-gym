@@ -35,6 +35,19 @@ export const ACTIONS = [
   'membership:cancel',
   // Auditoría (Fase 1).
   'audit:read',
+  // Caja (Fase 2). Egresos solo owner/admin (movimiento sensible).
+  'cash:read',
+  'cash:open',
+  'cash:close',
+  'cash:expense',
+  // Pagos (Fase 2). Anulación/corrección auditada solo owner/admin (producto §8).
+  'payment:read',
+  'payment:collect',
+  'payment:void',
+  // Acceso y asistencia (Fase 2).
+  'access:read',
+  'access:checkin',
+  'attendance:read',
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -62,6 +75,18 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     'membership:discount',
     'membership:cancel',
     'audit:read',
+    // Caja y pagos: admin opera caja, registra egresos y corrige/anula pagos.
+    'cash:read',
+    'cash:open',
+    'cash:close',
+    'cash:expense',
+    'payment:read',
+    'payment:collect',
+    'payment:void',
+    // Acceso y asistencia.
+    'access:read',
+    'access:checkin',
+    'attendance:read',
   ]),
   RECEPTIONIST: new Set<Action>([
     'client:read',
@@ -71,6 +96,17 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     'membership:read',
     'membership:assign',
     'membership:renew',
+    // Caja y pagos: recepción opera la caja del turno y cobra, pero NO registra
+    // egresos ni anula pagos (acciones sensibles reservadas a owner/admin).
+    'cash:read',
+    'cash:open',
+    'cash:close',
+    'payment:read',
+    'payment:collect',
+    // Acceso y asistencia: marca ingresos y ve vencimientos/morosos/riesgo.
+    'access:read',
+    'access:checkin',
+    'attendance:read',
   ]),
 };
 

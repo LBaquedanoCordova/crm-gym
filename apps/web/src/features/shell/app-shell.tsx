@@ -2,14 +2,18 @@ import { useState } from 'react';
 import { Link, Outlet, useNavigate } from '@tanstack/react-router';
 import type { Action } from '@crm-gym/shared';
 import {
+  BarChart3,
   ClipboardList,
   CreditCard,
   Dumbbell,
   LayoutDashboard,
   LogOut,
   Menu,
+  ScanLine,
   Users,
+  UserCheck,
   UserCog,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -40,6 +44,10 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: '/clients', label: 'Clientes', icon: Users, action: 'client:read' },
   { to: '/plans', label: 'Planes', icon: CreditCard, action: 'plan:create' },
   { to: '/memberships', label: 'Membresías', icon: Dumbbell, action: 'membership:read' },
+  { to: '/checkin', label: 'Ingreso', icon: ScanLine, action: 'access:checkin' },
+  { to: '/cash', label: 'Caja', icon: Wallet, action: 'cash:read' },
+  { to: '/follow-up', label: 'Seguimiento', icon: UserCheck, action: 'attendance:read' },
+  { to: '/attendance', label: 'Estadísticas', icon: BarChart3, action: 'attendance:read' },
   { to: '/users', label: 'Usuarios', icon: UserCog, action: 'user:read' },
   { to: '/audit', label: 'Auditoría', icon: ClipboardList, action: 'audit:read' },
 ];

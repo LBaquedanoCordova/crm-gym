@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  clientCodeSchema,
   clientIdSchema,
   clientSearchSchema,
   createClientSchema,
@@ -30,11 +31,19 @@ export class ClientsRouter {
           };
         }),
 
-      // Ficha del cliente con historial de membresías.
+      // Ficha del cliente con historial de períodos (por id interno).
       getById: actionProcedure('client:read')
         .input(clientIdSchema)
         .query(async ({ ctx, input }) => {
           const client = await this.clients.getById(ctx.user.tenantId, input.id);
+          return toPublicClientDetail(client, limaToday());
+        }),
+
+      // Ficha del cliente resuelta por su código corto (C-0001), usado en la URL.
+      getByCode: actionProcedure('client:read')
+        .input(clientCodeSchema)
+        .query(async ({ ctx, input }) => {
+          const client = await this.clients.getByCode(ctx.user.tenantId, input.code);
           return toPublicClientDetail(client, limaToday());
         }),
 

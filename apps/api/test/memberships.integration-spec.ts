@@ -8,7 +8,8 @@ import { ClientsService } from '../src/clients/clients.service.js';
 import { MembershipsModule } from '../src/memberships/memberships.module.js';
 import { MembershipsService } from '../src/memberships/memberships.service.js';
 import { PlansService } from '../src/memberships/plans.service.js';
-import { diffDays } from '../src/memberships/membership-rules.js';
+import { computeRenewal, diffDays } from '../src/memberships/membership-rules.js';
+import { limaToday } from '../src/common/utils/time.js';
 import { runWithTenant } from '../src/prisma/tenant-context.js';
 import { createOwnerClient, createTenantWithUser, cleanupTenants } from './helpers/tenant.js';
 
@@ -59,7 +60,8 @@ describe('Memberships (integración)', () => {
       plans.create(tenantId, userId, {
         name: 'Mensual',
         kind: 'TIME_BASED',
-        durationDays: 30,
+        durationUnit: 'MONTH',
+        durationValue: 1,
         price: 100,
         isActive: true,
       }),
@@ -115,19 +117,48 @@ describe('Memberships (integración)', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
-  it('reanudar devuelve la membresía a ACTIVE y limpia la ventana de pausa', async () => {
+  it('reanudar el mismo día reconcilia: devuelve los días no usados al vencimiento', async () => {
     const clientId = await newClient('10000007');
     const membership = await runWithTenant(tenantId, () =>
       memberships.assign(tenantId, userId, { clientId, planId }, false),
     );
-    await runWithTenant(tenantId, () =>
+    const originalEnd = membership.endDate;
+    const frozen = await runWithTenant(tenantId, () =>
       memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 3 }),
     );
+    expect(diffDays(frozen.endDate, originalEnd)).toBe(3);
+
+    // Reanudar el mismo día: no usó ninguno de los 3 → el vencimiento vuelve al
+    // original y el presupuesto de congelamiento se restaura.
     const resumed = await runWithTenant(tenantId, () =>
       memberships.resume(tenantId, userId, membership.id),
     );
     expect(resumed.status).toBe('ACTIVE');
     expect(resumed.frozenUntil).toBeNull();
+    expect(diffDays(resumed.endDate, originalEnd)).toBe(0);
+    expect(resumed.frozenDaysUsed).toBe(0);
+  });
+
+  it('renovar una membresía congelada reconcilia y encadena desde el vencimiento reconciliado', async () => {
+    const clientId = await newClient('10000010');
+    const membership = await runWithTenant(tenantId, () =>
+      memberships.assign(tenantId, userId, { clientId, planId }, false),
+    );
+    const originalEnd = membership.endDate;
+    await runWithTenant(tenantId, () =>
+      memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 5 }),
+    );
+
+    const renewed = await runWithTenant(tenantId, () =>
+      memberships.renew(tenantId, userId, { membershipId: membership.id, planId }, false),
+    );
+    // La extensión del congelamiento no usado (5 días) no se arrastra: el nuevo
+    // período encadena desde el vencimiento reconciliado (= el original pre-pausa).
+    const expected = computeRenewal(originalEnd, limaToday(), 'MONTH', 1).endDate;
+    expect(renewed.status).toBe('ACTIVE');
+    expect(renewed.frozenUntil).toBeNull();
+    expect(renewed.frozenDaysUsed).toBe(0);
+    expect(diffDays(renewed.endDate, expected)).toBe(0);
   });
 
   it('rechaza congelar más del máximo por período (7 días)', async () => {
@@ -138,6 +169,22 @@ describe('Memberships (integración)', () => {
     await expect(
       runWithTenant(tenantId, () =>
         memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 8 }),
+      ),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('no permite congelar con menos de 7 días de vigencia restantes', async () => {
+    const clientId = await newClient('10000009');
+    const membership = await runWithTenant(tenantId, () =>
+      memberships.assign(tenantId, userId, { clientId, planId }, false),
+    );
+    // Acorta la vigencia a 3 días restantes (owner, sin RLS) → ya no se puede congelar.
+    const now = new Date();
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 3));
+    await owner.membership.update({ where: { id: membership.id }, data: { endDate: end } });
+    await expect(
+      runWithTenant(tenantId, () =>
+        memberships.freeze(tenantId, userId, { membershipId: membership.id, days: 1 }),
       ),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });

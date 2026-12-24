@@ -81,7 +81,7 @@ export function MembershipsPage() {
           emptyMessage="No hay membresías en este estado."
           getRowLabel={(row) => `Ver ficha de ${row.clientName}`}
           onRowClick={(row) =>
-            navigate({ to: '/clients/$clientId', params: { clientId: row.clientId } })
+            navigate({ to: '/clients/$clientCode', params: { clientCode: row.clientCode } })
           }
         />
       )}
