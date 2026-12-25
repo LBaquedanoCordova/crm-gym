@@ -24,5 +24,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: true,
+    // Los specs de `e2e/` los corre Playwright (pnpm test:e2e), no Vitest.
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
   },
 });
