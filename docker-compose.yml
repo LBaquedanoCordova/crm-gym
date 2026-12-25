@@ -46,6 +46,9 @@ services:
       COOKIE_DOMAIN: ${COOKIE_DOMAIN}
       COOKIE_SECURE: ${COOKIE_SECURE}
       TRUST_PROXY: ${TRUST_PROXY}
+      # Jobs programados (pg-boss in-process) y WhatsApp (Fase 3).
+      JOBS_ENABLED: ${JOBS_ENABLED:-true}
+      WHATSAPP_API_BASE_URL: ${WHATSAPP_API_BASE_URL:-https://graph.facebook.com/v21.0}
     ports:
       - '3000:3000'
     healthcheck:
