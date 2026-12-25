@@ -90,6 +90,15 @@ Migración `20261224000000_phase2_freeze_resume_reconcile` (hand-written, aditiv
 - **Persistencia de la pausa.** `MembershipFreeze` gana `start_date` (día de inicio de la pausa), `resumed_at` y `effective_days` (al salir de la pausa), para reconciliar y dejar el historial fiel. `resume` y `renewTx` leen el congelamiento abierto (`resumed_at IS NULL`), reconcilian y cierran el registro **en la misma transacción** (`withTenant`). Renovar una membresía congelada reconcilia primero y el nuevo período (`computeRenewal`) encadena desde el vencimiento reconciliado; `renewTx` reinicia `frozenDaysUsed=0` y limpia `frozenUntil`.
 - **i18n de validaciones (Zod v4).** `packages/shared` fija el locale español global (`z.config(es())` en `index.ts`), de modo que todo mensaje por defecto (tipos, `NaN`, `uuid`, etc.) sale en español en back y front; los mensajes específicos de cada schema conservan precedencia. Helper `numericField` (en `internal/zod.ts`) normaliza los inputs numéricos de formulario (`'' | null | NaN → undefined`) antes de validar: un numérico opcional vacío (p. ej. el porcentaje de descuento) ya no queda en `NaN` que bloquee el envío, y uno requerido muestra su mensaje en español. Se aplica a descuento, días de congelamiento, precio/duración de plan y montos de caja/egreso.
 
+### Modelos de dominio — Fase 3 (Communication)
+
+Migraciones `20261225000000_phase3_communication` (schema) + `20261225000100_phase3_rls` (su par RLS: `ENABLE`+`FORCE` + policy `tenant_isolation` fail-closed + `GRANT`s a `app_user`, idéntico patrón que `20261213011200_phase2_rls`). Enums nuevos: `MessageType (WELCOME|PAYMENT_CONFIRMATION|EXPIRATION_REMINDER)`, `MessageChannel (WHATSAPP|WA_ME)`, `MessageStatus (PENDING|SENT|FAILED|SKIPPED)`. Modelos nuevos (tenant-scoped, RLS):
+
+- **TenantSettings** — configuración de mensajería por negocio, **1:1 con Tenant** (`tenantId @unique`, RLS): `whatsappEnabled`, `whatsappPhoneNumberId?`, `whatsappAccessToken?`, `reminderEnabled`, `reminderOffsetsDays Int[]` (por defecto `[7, 1]`), `welcomeEnabled`, `paymentConfirmationEnabled`. Es la fuente de la config de WhatsApp por tenant (§11) y el punto de extensión para la activación de módulos de Fase 4. El `access_token` se guarda en claro en Fase 3 (su cifrado es futuro) y **nunca** sale por la API: la _view_ solo expone `whatsappConfigured: boolean`, y la auditoría de `updateSettings` excluye el token.
+- **CommunicationMessage** — **outbox + bitácora** de mensajes: `type`, `channel`, `status`, `clientId?`, `membershipId?`, `toPhone?`, `templateName?`, `payload Json`, `periodEnd? @db.Date`, `reminderOffset Int?`, `providerMessageId?`, `error?`, `sentAt?`, `createdAt`. Índice único parcial para **dedup de recordatorios** `comm_reminder_dedup (tenant_id, membership_id, type, period_end, reminder_offset)`: el job 8 AM inserta-o-ignora, así nunca reenvía el mismo offset del mismo período. Índices de consulta: `(tenantId, createdAt)`, `(tenantId, type, status)`, `(tenantId, clientId)`.
+
+El enum `MembershipStatus.EXPIRED` ya existía y era solo derivado en lectura; en Fase 3 el job diario 6 AM lo **escribe** (ver §10).
+
 ---
 
 ## 3. Multi-tenancy — Row-level security (RLS)
@@ -248,13 +257,17 @@ Cola de trabajos que usa PostgreSQL como backend. Sin Redis.
 **Ventaja:** un servicio menos que administrar; los backups de BD incluyen el estado de la cola.
 **Desventaja:** mantenido por una sola persona; agrega carga a PostgreSQL (negligible a esta escala).
 
+**Implementación (Fase 3).** pg-boss corre **in-process** dentro del contenedor API (monolito modular; sin servicio extra) a través de `PgBossService` (`OnModuleInit`/`OnModuleDestroy`) en un `JobsModule` `@Global`. Se conecta con **`DATABASE_MIGRATION_URL`** (rol owner, BYPASSRLS) porque crea su propio schema `pgboss` y opera **cross-tenant**; cada handler fija el negocio con `runWithTenant(tenantId, …)` y recorre los tenants vía la tabla registro `Tenant` (sin RLS). Un guard **`JOBS_ENABLED`** (env; `false` en test/CI) evita arrancar pg-boss en los tests, que invocan los handlers directamente. **Caveat multi-réplica:** el cron in-process se dispararía en cada réplica al escalar; con 1 instancia (Fase 3) es correcto, y el lock/single-scheduler queda para Fase 5.
+
 ### Scheduled jobs
 
-| Job                         | Schedule               | Description                                      |
-| --------------------------- | ---------------------- | ------------------------------------------------ |
-| Membership expiration check | Diario 6:00 AM (Lima)  | Marca membresías vencidas y en período de gracia |
-| WhatsApp reminders          | Diario 8:00 AM (Lima)  | Envía recordatorios de vencimiento               |
-| Database backup             | Diario 00:00 AM (Lima) | pg_dump a Cloudflare R2                          |
+| Job                      | Queue / cron (TZ Lima)                  | Description                                                                |
+| ------------------------ | --------------------------------------- | -------------------------------------------------------------------------- |
+| Membership normalization | `membership-expiration` · `0 6 * * *`   | Marca `EXPIRED` pasada la gracia y **reanuda** congelamientos vencidos     |
+| Expiration reminders     | `expiration-reminders` · `0 8 * * *`    | Encola recordatorios para las membresías que caen en un offset hoy (dedup) |
+| WhatsApp send (worker)   | `whatsapp-send` (work queue)            | Consume el outbox y entrega vía el provider; retries nativos de pg-boss    |
+| Outbox sweep             | `whatsapp-outbox-sweep` · `*/5 * * * *` | Reencola `PENDING` atascados (fallo de publicación tras el commit)         |
+| Database backup          | Diario 00:00 AM (Lima)                  | pg_dump a Cloudflare R2 (Fase 5)                                           |
 
 ---
 
@@ -274,11 +287,12 @@ Conexión directa a la API oficial de WhatsApp de Meta, sin BSP intermediario.
 | Payment confirmation | Pago registrado                           | Utility  |
 | Expiration reminder  | Membresía por vencer (días configurables) | Utility  |
 
-### Implementation pattern
+### Implementation pattern (Fase 3)
 
-- Cada tenant almacena `phone_number_id` y `access_token` en su configuración.
-- `WhatsAppService` genérico: recibe tipo de mensaje, destinatario y parámetros.
-- pg-boss maneja retries en caso de fallo de la API.
+- **Config por tenant en `TenantSettings`** (§2): `phone_number_id`, `access_token` y los flags por tipo de mensaje. El token nunca sale por la API.
+- **Interface `WhatsAppProvider`** con dos implementaciones inyectadas por DI: `MetaWhatsAppProvider` (`fetch` a la Graph API, base `WHATSAPP_API_BASE_URL`) y `LogWhatsAppProvider` (no-op que registra en log). La selección es por tenant: si `whatsappEnabled` y hay credenciales → Meta; si no → Log. Así **toda la fase corre en local sin credenciales reales** (el alta de la cuenta WhatsApp Business, su verificación y las plantillas aprobadas son Fase 5); los tests mockean el provider.
+- **Patrón outbox (desacople del envío).** `enqueueWelcome`/`enqueuePaymentConfirmation` insertan un `CommunicationMessage` PENDING **en la misma transacción** del alta/cobro (`withTenant`) y publican el job de envío **tras el commit**; el barredor `whatsapp-outbox-sweep` cubre un fallo de publicación. Un fallo de Meta nunca hace fallar la caja ni el registro de clientes. El worker `whatsapp-send` resuelve plantilla + provider y actualiza el estado (`SENT`/`FAILED` con reintento, o `SKIPPED` si el cliente no tiene teléfono o el canal está deshabilitado).
+- **Cadencia de recordatorios — offsets `[7, 1]` + manual.** Los recordatorios de vencimiento se envían en offsets de día configurables por negocio (`reminderOffsetsDays`, por defecto 7 y 1 días antes; tope efectivo de 2 envíos por ciclo), deduplicados por período (`comm_reminder_dedup`). No hay acoso automático post-vencimiento: el socio pasa a la lista de morosos para seguimiento **manual por `wa.me`**. Se descartó el envío diario (hostiga al socio, consume cuota y degrada la calidad del número ante Meta). La lista de contacto (por vencer / morosos / riesgo de abandono) reutiliza `AccessService.followUp` y arma enlaces `wa.me` con el mensaje prellenado; el panel de seguimiento agrega conteos por tipo/estado.
 
 ---
 
@@ -309,13 +323,17 @@ Dos librerías especializadas: ExcelJS para `.xlsx` y PDFKit para PDF.
 
 ### Reports
 
-| Report        | Formats    | Key data                                          |
-| ------------- | ---------- | ------------------------------------------------- |
-| Revenue       | Excel, PDF | Ingresos por período, desglose por método de pago |
-| Clients       | Excel, PDF | Activos, vencidos, nuevos registros               |
-| Attendance    | Excel, PDF | Diaria/semanal/mensual, horas pico                |
-| Cash register | Excel, PDF | Apertura, ingresos, egresos, saldo de cierre      |
-| Inventory     | Excel, PDF | Niveles de stock, ventas, alertas de stock bajo   |
+| Report        | Formats         | Key data                                          |
+| ------------- | --------------- | ------------------------------------------------- |
+| Revenue       | Excel, CSV, PDF | Ingresos por período, desglose por método de pago |
+| Clients       | Excel, CSV, PDF | Activos, vencidos, nuevos registros               |
+| Delinquency   | Excel, CSV, PDF | Por vencer y morosos (reutiliza `followUp`)       |
+| Attendance    | Excel, CSV, PDF | Diaria/semanal/mensual, horas pico                |
+| Retention     | Excel, CSV, PDF | Retención/abandono por período                    |
+| Cash register | Excel, CSV, PDF | Apertura, ingresos, egresos, saldo de cierre      |
+| Inventory     | Excel, CSV, PDF | Niveles de stock, ventas, alertas (Fase 4)        |
+
+**Entrega vía tRPC (base64).** Para mantener "API 100% tRPC" (§7), la exportación es una query tRPC que genera el archivo en memoria (`Buffer`) y lo devuelve como **base64** + metadatos (nombre, mime); el front decodifica y dispara la descarga (`atob → Blob → ancla`). No se añade superficie REST. La lógica de agregación vive en `report-calcs.ts` (pura, test-first); el dashboard omite los KPIs financieros (ingresos, caja) cuando el rol no tiene `report:financial`, y "ventas de productos" queda oculto hasta que el módulo Inventory (Fase 4) esté activo.
 
 ---
 
@@ -402,6 +420,7 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 - **RLS es el backstop a nivel de datos** (aislamiento por tenant), independiente del chequeo de permisos.
 - **Frontend:** los guards `beforeLoad` de TanStack Router replican el chequeo (redirigen ante 401 y ocultan/bloquean pantallas por rol, incluso por URL directa). El servidor siempre revalida: el guard del front es solo UX.
 - **Acciones de Fase 2:** `cash:read/open/close` (owner/admin/recepción), `cash:expense` (**solo owner/admin**), `payment:read/collect` (owner/admin/recepción), `payment:void` (**solo owner/admin**, anulación auditada), `access:read/checkin` (owner/admin/recepción) y `attendance:read` (owner/admin/recepción: listas de seguimiento y estadísticas). El descuento en el cobro reutiliza `membership:discount` (owner/admin). Recepción opera la caja de su turno y cobra, pero no registra egresos ni anula pagos.
+- **Acciones de Fase 3:** `report:read` (owner/admin/recepción: reportes operativos y dashboard), `report:financial` (**solo owner/admin**: ingresos y caja; recepción no ve reportes financieros, producto §6), `report:export` (owner/admin/recepción; la exportación de un reporte financiero revalida además `report:financial`), `communication:read` y `communication:send` (owner/admin/recepción: lista de contacto, seguimiento y `wa.me`), `settings:read` (owner/admin) y `settings:update` (**solo owner**: configuración de WhatsApp del tenant).
 
 ### OWASP top 10 coverage
 

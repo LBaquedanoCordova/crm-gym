@@ -265,7 +265,7 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, "Refinamientos post-Fas
 
 ---
 
-### Fase 3: Communication + Reports/Dashboard
+### Fase 3: Communication + Reports/Dashboard — ✅ Completa
 
 **Alcance:**
 
@@ -315,6 +315,21 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, "Refinamientos post-Fas
 - El dashboard muestra datos correctos y actualizados.
 - Los reportes se exportan a Excel/CSV y PDF con filtros aplicados.
 - La lista de contacto muestra correctamente morosos, por vencer y riesgo de abandono.
+
+**Decisiones y refinamientos de cierre (2026-12-25):**
+
+- **Cadencia de recordatorios — offsets `[7, 1]` + manual (no diario).** El recordatorio de vencimiento se envía en offsets de día configurables por negocio (`TenantSettings.reminderOffsetsDays`, por defecto 7 y 1 días antes), con un tope efectivo de 2 envíos automáticos por ciclo. Se descartó "diario" (texto literal previo del alcance): en la ventana de 7 días implicaría hasta 7 mensajes por cliente/ciclo, hostiga al socio, consume cuota y degrada la **calidad del número** ante Meta (riesgo de que pausen la plantilla). Tras el vencimiento no hay acoso automático: el socio pasa a la lista de **morosos** para seguimiento manual por `wa.me`. El job 8:00 AM corre a diario pero solo envía a las membresías cuyo `endDate − hoy` cae en un offset configurado y que aún no tienen mensaje para ese período (dedup por índice único). La actualización de la regla en `docs/definicion-producto.md` (§5 y §8) queda pendiente de confirmación del dueño del producto.
+- **Patrón outbox para envíos.** El envío a Meta no se acopla a la transacción de alta/cobro: se inserta un `CommunicationMessage` PENDING en la misma transacción y el job se publica tras el commit (reintentos vía pg-boss + un barredor que reencola PENDING atascados). Así un fallo de Meta nunca hace fallar la caja ni el registro de clientes.
+- **`TenantSettings` (1:1 con Tenant, RLS)** guarda la configuración de mensajería por negocio (`whatsappEnabled`, `whatsappPhoneNumberId`, `whatsappAccessToken`, flags por tipo de mensaje y offsets). El `access_token` nunca se devuelve a la UI (la API solo expone `whatsappConfigured: boolean`). Punto de extensión para la activación de módulos de Fase 4.
+- **WhatsApp en modo log/disabled en local.** El alta real de la cuenta WhatsApp Business, su verificación y las plantillas aprobadas son de Fase 5. Si el tenant no tiene credenciales, el `WhatsAppProvider` registra en log en vez de llamar a Meta; los tests mockean el proveedor. Toda la fase corre en local sin credenciales reales.
+- **Normalización de estado de membresía (job 6:00 AM).** El job escribe `EXPIRED` pasada la gracia y **reanuda** automáticamente los congelamientos vencidos (reconcilia el `MembershipFreeze`), cerrando la deuda declarada en el cierre de Fase 1 (antes `EXPIRED`/reanudación eran solo derivados en lectura).
+- **Reportes financieros gateados.** Nueva acción `report:financial` (owner/admin) separada de `report:read`: recepción ve reportes operativos pero no los financieros (ingresos, caja), coherente con `docs/definicion-producto.md` §6. El dashboard omite los KPIs financieros cuando el rol no tiene el permiso.
+- **"Ventas de productos" oculto hasta Fase 4.** El KPI y el reporte de inventario dependen del módulo Inventory (Fase 4); el resto del dashboard queda completo.
+- **Exportación de reportes por base64 vía tRPC.** Las descargas (xlsx/csv/pdf) se devuelven como base64 en una query tRPC y el front dispara la descarga, manteniendo "API 100% tRPC" (sin superficie REST nueva).
+- **pg-boss in-process (una instancia).** Los cron corren dentro del contenedor API con conexión owner (crea su schema `pgboss` y opera cross-tenant; los handlers fijan el tenant con `runWithTenant`). Con múltiples réplicas el cron se dispararía por réplica: el lock/single-scheduler queda documentado para Fase 5 (hoy 1 instancia). Guard `JOBS_ENABLED` (false en test/CI) para no arrancar pg-boss en los tests.
+- **Primeros E2E (Playwright).** Arnés mínimo con un flujo feliz (login → dashboard con KPIs) y job `e2e` en CI (Postgres + migraciones + seed + navegador). Se amplía a flujos cross-module en Fase 6.
+
+Detalle técnico en `docs/arquitectura-tecnica.md` (§2, §10, §11, §13, §17).
 
 ---
 
