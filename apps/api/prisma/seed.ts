@@ -7,6 +7,9 @@ import {
   CashSessionStatus,
   DocumentType,
   MembershipPlanKind,
+  MessageChannel,
+  MessageStatus,
+  MessageType,
   PaymentMethod,
   PaymentStatus,
   PlanDurationUnit,
@@ -272,6 +275,93 @@ async function seedCashAndAttendance(
   }
 }
 
+/**
+ * Datos demo de comunicación (Fase 3): algunos `CommunicationMessage` de muestra
+ * para poblar el panel de seguimiento de envíos (bienvenida y confirmación
+ * enviadas en modo log; un recordatorio pendiente y uno omitido sin teléfono).
+ * Idempotente: no hace nada si el tenant ya tiene mensajes.
+ */
+async function seedCommunication(
+  tenantId: string,
+  clients: ReadonlyArray<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    phone?: string | null;
+  }>,
+  membershipByClient: ReadonlyMap<number, { id: string; end: Date }>,
+): Promise<void> {
+  const existing = await prisma.communicationMessage.findFirst({ where: { tenantId } });
+  if (existing) return;
+
+  const toPhone = (phone?: string | null): string | null =>
+    phone ? (phone.length === 9 ? `51${phone}` : phone) : null;
+
+  await prisma.communicationMessage.create({
+    data: {
+      tenantId,
+      type: MessageType.WELCOME,
+      channel: MessageChannel.WHATSAPP,
+      status: MessageStatus.SENT,
+      clientId: clients[0].id,
+      toPhone: toPhone(clients[0].phone),
+      payload: { text: `¡Hola ${clients[0].firstName}! Bienvenido a Gimnasio Demo.` },
+      providerMessageId: 'log:seed-welcome',
+      sentAt: utcAt(today, -1, 9),
+      createdAt: utcAt(today, -1, 9),
+    },
+  });
+
+  await prisma.communicationMessage.create({
+    data: {
+      tenantId,
+      type: MessageType.PAYMENT_CONFIRMATION,
+      channel: MessageChannel.WHATSAPP,
+      status: MessageStatus.SENT,
+      clientId: clients[0].id,
+      toPhone: toPhone(clients[0].phone),
+      payload: { text: `Hola ${clients[0].firstName}, confirmamos tu pago. ¡Gracias!` },
+      providerMessageId: 'log:seed-payment',
+      sentAt: utcAt(today, 0, 9),
+      createdAt: utcAt(today, 0, 9),
+    },
+  });
+
+  const reminderMembership = membershipByClient.get(1);
+  if (reminderMembership) {
+    await prisma.communicationMessage.create({
+      data: {
+        tenantId,
+        type: MessageType.EXPIRATION_REMINDER,
+        channel: MessageChannel.WHATSAPP,
+        status: MessageStatus.PENDING,
+        clientId: clients[1].id,
+        membershipId: reminderMembership.id,
+        toPhone: toPhone(clients[1].phone),
+        periodEnd: reminderMembership.end,
+        reminderOffset: 1,
+        payload: { text: `Hola ${clients[1].firstName}, tu membresía vence mañana.` },
+        createdAt: utcAt(today, 0, 8),
+      },
+    });
+  }
+
+  await prisma.communicationMessage.create({
+    data: {
+      tenantId,
+      type: MessageType.EXPIRATION_REMINDER,
+      channel: MessageChannel.WHATSAPP,
+      status: MessageStatus.SKIPPED,
+      clientId: clients[2].id,
+      membershipId: membershipByClient.get(2)?.id ?? null,
+      toPhone: null,
+      error: 'Cliente sin teléfono',
+      payload: { text: 'Recordatorio no enviado (cliente sin teléfono).' },
+      createdAt: utcAt(today, -1, 8),
+    },
+  });
+}
+
 async function main(): Promise<void> {
   assertSafeToSeed();
 
@@ -292,6 +382,19 @@ async function main(): Promise<void> {
 
   const tenant = await prisma.tenant.create({
     data: { name: 'Gimnasio Demo', slug: DEMO_SLUG },
+  });
+
+  // Settings de mensajería (Fase 3): WhatsApp deshabilitado → modo log local (sin
+  // credenciales reales, que llegan en Fase 5); recordatorios en D-7 y D-1.
+  await prisma.tenantSettings.create({
+    data: {
+      tenantId: tenant.id,
+      whatsappEnabled: false,
+      reminderEnabled: true,
+      reminderOffsetsDays: [7, 1],
+      welcomeEnabled: true,
+      paymentConfirmationEnabled: true,
+    },
   });
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
@@ -340,8 +443,8 @@ async function main(): Promise<void> {
     startOffset: number;
     endOffset: number;
   }> = [
-    { clientIndex: 0, startOffset: -10, endOffset: 20 }, // vigente
-    { clientIndex: 1, startOffset: -27, endOffset: 3 }, // por vencer
+    { clientIndex: 0, startOffset: -23, endOffset: 7 }, // por vencer en D-7 (recordatorio)
+    { clientIndex: 1, startOffset: -29, endOffset: 1 }, // por vencer en D-1 (recordatorio)
     { clientIndex: 2, startOffset: -35, endOffset: -5 }, // vencida/morosa
   ];
   // Membresía por índice de cliente (para enlazar cobros y asistencias), con su
@@ -388,6 +491,8 @@ async function main(): Promise<void> {
     Number(monthly.price),
   );
 
+  await seedCommunication(tenant.id, clients, membershipByClient);
+
   console.log(
     [
       'Seed completado.',
@@ -397,6 +502,7 @@ async function main(): Promise<void> {
       `  Clientes: ${DEMO_CLIENTS.length} (con 3 membresías: vigente, por vencer, vencida)`,
       '  Caja: 1 turno cerrado (historial) + 1 turno abierto con 3 cobros y 1 egreso',
       '  Asistencias: cliente constante + 1 cliente en riesgo de abandono',
+      '  Comunicación: settings (WhatsApp en modo log) + 4 mensajes de muestra',
       `  Contraseña (solo dev): ${DEMO_PASSWORD}`,
     ].join('\n'),
   );

@@ -26,6 +26,17 @@ export function limaDayStartUtc(now: Date = new Date()): Date {
 }
 
 /**
+ * Instante UTC real en que el reloj de Lima marca las 00:00 del primer día del mes
+ * de `now`. Útil para acotar "este mes" sobre columnas timestamp (p. ej. ingresos
+ * del mes en el dashboard).
+ */
+export function limaMonthStartUtc(now: Date = new Date()): Date {
+  const lima = new Date(now.getTime() - LIMA_OFFSET_MS);
+  const wallMonthStart = Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), 1);
+  return new Date(wallMonthStart + LIMA_OFFSET_MS);
+}
+
+/**
  * Serializa una columna de solo-fecha (`@db.Date`, que Prisma devuelve como
  * medianoche UTC) a string `YYYY-MM-DD`, sin conversión de zona. Es la forma
  * en que las *views* exponen fechas-calendario (nacimiento, vigencia) al frontend,

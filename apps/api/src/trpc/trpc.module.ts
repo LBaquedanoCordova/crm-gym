@@ -4,6 +4,8 @@ import { ClientsModule } from '../clients/clients.module.js';
 import { MembershipsModule } from '../memberships/memberships.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
 import { AccessModule } from '../access/access.module.js';
+import { CommunicationModule } from '../communication/communication.module.js';
+import { ReportsModule } from '../reports/reports.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { TrpcRouter } from './trpc.router.js';
 
@@ -16,6 +18,8 @@ import { TrpcRouter } from './trpc.router.js';
     MembershipsModule,
     PaymentsModule,
     AccessModule,
+    CommunicationModule,
+    ReportsModule,
   ],
   providers: [TrpcRouter],
   exports: [TrpcRouter],
