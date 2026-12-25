@@ -25,30 +25,13 @@ const DEMO_SLUG = 'demo-gym';
 const DEMO_PASSWORD = 'Password123!';
 
 /**
- * El seed reinicia el tenant demo con un DELETE en cascada antes de reinsertarlo.
- * Este guard evita que esa operación destructiva corra contra una BD de
- * producción o remota por accidente: aborta en `production` y, fuera de un host
- * local, exige la confirmación explícita `SEED_ALLOW_RESET=true`.
+ * El seed solo puebla el tenant demo cuando no existe; nunca borra ni modifica
+ * datos existentes. Aun así, sembrar datos demo en una BD de producción es
+ * indeseable, así que abortamos de forma explícita bajo `NODE_ENV=production`.
  */
-function assertSafeToReset(url: string | undefined): void {
+function assertSafeToSeed(): void {
   if (process.env.NODE_ENV === 'production') {
-    throw new Error(
-      'El seed no puede ejecutarse con NODE_ENV=production (borra datos del tenant demo).',
-    );
-  }
-  const host = (() => {
-    try {
-      return new URL(url ?? '').hostname;
-    } catch {
-      return '';
-    }
-  })();
-  const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
-  if (!isLocalHost && process.env.SEED_ALLOW_RESET !== 'true') {
-    throw new Error(
-      `El seed reinicia el tenant demo y la BD no es local (host: "${host}"). ` +
-        'Si es intencional, reejecuta con SEED_ALLOW_RESET=true.',
-    );
+    throw new Error('El seed no puede ejecutarse con NODE_ENV=production (puebla datos demo).');
   }
 }
 
@@ -290,14 +273,22 @@ async function seedCashAndAttendance(
 }
 
 async function main(): Promise<void> {
-  assertSafeToReset(connectionString);
+  assertSafeToSeed();
 
-  // Reinicio del tenant demo: borrar la fila del tenant elimina en cascada todos
-  // sus datos (clientes, membresías, caja, asistencias, usuarios, auditoría), pues
-  // cada tabla tenant-scoped tiene onDelete: Cascade. Así el seed parte siempre de
-  // cero y es idempotente por construcción: los códigos quedan deterministas
-  // (C-0001…) sin riesgo de colisión con datos previos.
-  await prisma.tenant.deleteMany({ where: { slug: DEMO_SLUG } });
+  // Guard de idempotencia: el seed solo hace bootstrap de una BD vacía. Si el
+  // tenant demo ya existe, no toca nada y termina, preservando todos sus datos
+  // (incluidos los creados desde la web). Así el seed es seguro de re-ejecutar y
+  // nunca destruye datos. Como solo siembra sobre un tenant nuevo, los códigos de
+  // cliente quedan deterministas (C-0001…) sin riesgo de colisión con el índice
+  // único @@unique([tenantId, code]). Para reconstruir desde cero, usar
+  // `prisma migrate reset` (solo desarrollo).
+  const existingTenant = await prisma.tenant.findUnique({ where: { slug: DEMO_SLUG } });
+  if (existingTenant) {
+    console.log(
+      `El tenant demo (slug: ${DEMO_SLUG}) ya existe; el seed no modifica datos existentes.`,
+    );
+    return;
+  }
 
   const tenant = await prisma.tenant.create({
     data: { name: 'Gimnasio Demo', slug: DEMO_SLUG },
@@ -331,10 +322,11 @@ async function main(): Promise<void> {
   const clients = [];
   for (const [index, client] of DEMO_CLIENTS.entries()) {
     const code = `C-${String(index + 1).padStart(4, '0')}`;
-    // El tenant se reinició al inicio, por lo que no hay clientes previos: creamos
-    // directamente con el código correlativo determinista (C-0001…) y un accessCode
-    // UUID inadivinable para el flujo público de acceso. La unicidad por tenant la
-    // garantiza @@unique([tenantId, code]).
+    // El tenant acaba de crearse (el guard de idempotencia garantizó que no existía),
+    // por lo que no hay clientes previos: creamos directamente con el código
+    // correlativo determinista (C-0001…) y un accessCode UUID inadivinable para el
+    // flujo público de acceso. La unicidad por tenant la garantiza
+    // @@unique([tenantId, code]).
     const row = await prisma.client.create({
       data: { tenantId: tenant.id, code, accessCode: randomUUID(), ...client },
     });

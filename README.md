@@ -130,7 +130,7 @@ Luego aplica el seed (datos de prueba) en otra terminal:
 docker compose exec api pnpm db:seed
 ```
 
-> Las migraciones se aplican solas al arrancar el contenedor `api` (`pnpm db:migrate` en su `CMD`). El seed se corre aparte porque solo se necesita una vez.
+> Las migraciones se aplican solas al arrancar el contenedor `api` (`pnpm db:migrate` en su `CMD`). El seed se corre aparte porque solo se necesita una vez (es idempotente y no destructivo: si el tenant demo ya existe, es un no-op que no borra datos).
 
 Servicios:
 
@@ -163,6 +163,8 @@ Para iterar en la app con HMR y debug nativos, corre **Postgres en Docker** y la
 docker compose up -d postgres
 ```
 
+Inicialización (**primera vez**, sobre una base de datos vacía):
+
 ```powershell
 pnpm install
 cp env.example .env
@@ -175,6 +177,8 @@ pnpm dev
 ```
 
 `pnpm dev` compila primero `@crm-gym/shared` y luego arranca API (puerto 3000) y Web (puerto 5173) en paralelo. El `.env` por defecto ya apunta a `localhost:5432`, así que no hay que editar las URLs.
+
+> **El seed es un bootstrap de una sola vez.** En arranques posteriores corre solo `pnpm install` → `pnpm db:migrate` → `pnpm dev` (sin `pnpm db:seed`). `pnpm db:seed` es idempotente y **no destructivo**: si el tenant demo ya existe no toca nada (no-op seguro), así que re-ejecutarlo nunca borra tus datos. Para reconstruir desde cero —**borrando** todo— usa `pnpm exec prisma migrate reset` desde `apps/api` (solo desarrollo): hace drop, re-aplica migraciones y re-ejecuta el seed.
 
 > La CLI de Prisma (`pnpm db:migrate` / `pnpm db:seed`) toma las variables del `.env` de la raíz del monorepo vía [`apps/api/prisma.config.ts`](apps/api/prisma.config.ts), por lo que funcionan desde el host sin exportar variables a mano. En Docker, `docker-compose` inyecta esas variables en el contenedor.
 
@@ -192,7 +196,7 @@ Requiere un **PostgreSQL 17** instalado. Crea los roles y la base una sola vez, 
 psql -U postgres -f scripts/db/bootstrap-local.sql
 ```
 
-Luego, igual que arriba pero sin el contenedor: `pnpm install`, `cp env.example .env`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm dev`.
+Luego, igual que arriba pero sin el contenedor: `pnpm install`, `cp env.example .env`, `pnpm db:migrate`, `pnpm db:seed` (solo la primera vez), `pnpm dev`.
 
 ---
 
@@ -244,7 +248,7 @@ Desde la raíz del repo:
 | `pnpm test`        | Tests unitarios (Vitest) en API y Web                       |
 | `pnpm db:generate` | Genera el Prisma Client                                     |
 | `pnpm db:migrate`  | Aplica migraciones (rol owner)                              |
-| `pnpm db:seed`     | Puebla datos de prueba                                      |
+| `pnpm db:seed`     | Puebla datos demo (solo primera vez; idempotente, no borra) |
 | `pnpm db:studio`   | Abre Prisma Studio                                          |
 
 > `pnpm db:migrate` (`prisma migrate deploy`) es **forward-only y no destructivo**: aplica solo las migraciones pendientes (historial en `_prisma_migrations`) y nunca borra datos. Con el esquema intacto y sin migraciones nuevas es un no-op; los datos creados desde la web se conservan. Para reconstruir desde cero —**borrando** los datos— usa `prisma migrate reset` (solo desarrollo): hace drop, re-aplica las migraciones y re-ejecuta el seed. Las migraciones de este proyecto son solo estructura (DDL), no insertan datos: tras un drop manual del esquema, los datos demo solo vuelven con `pnpm db:seed`.
