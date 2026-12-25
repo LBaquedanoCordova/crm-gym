@@ -151,7 +151,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 ### Comunicación
 
-- **WhatsApp automático**: recordatorio de vencimiento de membresía. **Imprescindible** · **[Servicio externo]**
+- **WhatsApp automático**: recordatorio de vencimiento de membresía, en los días previos al vencimiento configurables por cada negocio (por defecto 2 avisos: a 7 y a 1 día antes). Tras el vencimiento no se envían recordatorios automáticos; el cliente pasa a la lista de morosos para contacto manual por `wa.me`. **Imprescindible** · **[Servicio externo]**
 - **WhatsApp automático**: confirmación de pago/recibo al registrar el cobro en caja. **Imprescindible** · **[Servicio externo]**
 - **WhatsApp automático**: mensaje de bienvenida al registrar un cliente nuevo. **Imprescindible** · **[Servicio externo]**
 - Comunicación semiautomática por `wa.me` para aviso de riesgo de abandono y otros mensajes. **Imprescindible**
@@ -245,6 +245,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - **Caja:** se abre con monto inicial, admite egresos y se cierra con arqueo diario; cada movimiento registra al usuario responsable.
 - **Boleta electrónica:** se emite en caja al momento del pago presencial; es **activable por cada negocio** (incluida en el plan, sin costo extra). Para el negocio que no la active, se mantiene el recibo interno no tributario.
 - **WhatsApp automático:** solo los 3 tipos definidos por el sistema (recordatorio de vencimiento, confirmación de pago y bienvenida). No se permite envío libre por API. Los demás mensajes (riesgo de abandono, otros) se envían por `wa.me` (manual).
+- **Recordatorios de vencimiento:** se envían únicamente antes del vencimiento, en los días previos configurables por cada negocio (por defecto a 7 y a 1 día antes), con un máximo de 2 avisos automáticos por período y sin repetir el mismo aviso. No se envían a diario ni después del vencimiento: el cliente vencido pasa a seguimiento manual por `wa.me`, para no hostigar al cliente.
 - **Respaldo:** automático diario; responsabilidad del proveedor del CRM.
 - El cobro **siempre es presencial**; el sistema nunca cobra en línea.
 

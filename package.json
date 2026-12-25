@@ -13,6 +13,8 @@
     "build:shared": "pnpm --filter @crm-gym/shared build",
     "typecheck": "pnpm build:shared && pnpm -r --filter \"./apps/*\" typecheck",
     "test": "pnpm build:shared && pnpm -r --filter \"./apps/*\" test",
+    "test:e2e": "playwright test -c apps/web/playwright.config.ts",
+    "test:e2e:install": "playwright install --with-deps chromium",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
@@ -24,6 +26,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.50.1",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.0.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",

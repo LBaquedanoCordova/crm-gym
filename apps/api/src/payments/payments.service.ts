@@ -7,6 +7,7 @@ import type {
   VoidPaymentInput,
 } from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
+import { CommunicationService } from '../communication/communication.service.js';
 import {
   MembershipsService,
   type PreparedAssign,
@@ -78,6 +79,7 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly memberships: MembershipsService,
     private readonly cash: CashService,
+    private readonly communication: CommunicationService,
   ) {}
 
   async collect(
@@ -101,8 +103,11 @@ export class PaymentsService {
 
     const period = (assignPrepared ?? renewPrepared)!;
 
+    // Outbox: la confirmación de pago se encola en la misma tx del cobro; su envío
+    // asíncrono se dispara tras el commit (no bloquea la caja ni la puede tumbar).
+    let confirmationMessageId: string | null = null;
     try {
-      return await this.prisma.withTenant(tenantId, async (tx) => {
+      const result = await this.prisma.withTenant(tenantId, async (tx) => {
         // Idempotencia ("pago seguro"): si ya existe un cobro con esta clave, se
         // devuelve el mismo (replay de doble-submit/reenvío) sin duplicar.
         const existing = await tx.payment.findFirst({
@@ -170,8 +175,19 @@ export class PaymentsService {
           },
           tx,
         );
+        confirmationMessageId = await this.communication.enqueuePaymentConfirmation(tx, tenantId, {
+          clientId: membership.clientId,
+          planName: period.plan.name,
+          amount,
+          endDate: membership.endDate,
+          receiptNumber,
+        });
         return payment;
       });
+      if (confirmationMessageId) {
+        await this.communication.publishSend(tenantId, confirmationMessageId);
+      }
+      return result;
     } catch (error) {
       throw this.translate(error);
     }

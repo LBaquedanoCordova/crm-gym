@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import type { ClientSearchInput, CreateClientInput, UpdateClientInput } from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
+import { CommunicationService } from '../communication/communication.service.js';
 import {
   Prisma,
   type Client,
@@ -25,6 +26,7 @@ export class ClientsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly communication: CommunicationService,
   ) {}
 
   /** Búsqueda paginada por nombre o documento. Incluye la membresía vigente. */
@@ -106,10 +108,13 @@ export class ClientsService {
   }
 
   async create(tenantId: string, userId: string, input: CreateClientInput): Promise<Client> {
+    // Outbox: la bienvenida se inserta en la misma tx que el alta; el id a publicar
+    // se captura para disparar el envío asíncrono DESPUÉS del commit (sin bloquear).
+    let welcomeMessageId: string | null = null;
     try {
-      return await this.prisma.withTenant(tenantId, async (tx) => {
+      const client = await this.prisma.withTenant(tenantId, async (tx) => {
         const code = await this.nextClientCode(tx, tenantId);
-        const client = await tx.client.create({
+        const created = await tx.client.create({
           data: {
             tenantId,
             code,
@@ -124,11 +129,14 @@ export class ClientsService {
           },
         });
         await this.audit.record(
-          { action: 'client.create', entity: 'client', entityId: client.id, userId },
+          { action: 'client.create', entity: 'client', entityId: created.id, userId },
           tx,
         );
-        return client;
+        welcomeMessageId = await this.communication.enqueueWelcome(tx, tenantId, created.id);
+        return created;
       });
+      if (welcomeMessageId) await this.communication.publishSend(tenantId, welcomeMessageId);
+      return client;
     } catch (error) {
       throw this.translateWriteError(error);
     }
