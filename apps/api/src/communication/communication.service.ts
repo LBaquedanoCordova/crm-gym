@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { TRPCError } from '@trpc/server';
 import {
   DEFAULT_REMINDER_OFFSETS_DAYS,
   MESSAGE_STATUSES,
@@ -11,6 +12,7 @@ import {
 import { AuditService } from '../audit/audit.service.js';
 import { AccessService, type FollowUpItem } from '../access/access.service.js';
 import { AppConfigService } from '../config/app-config.service.js';
+import { SecretCipherService } from '../common/crypto/secret-cipher.service.js';
 import { PgBossService } from '../jobs/pg-boss.service.js';
 import { QUEUE_WHATSAPP_SEND } from '../jobs/queues.js';
 import { addDays, diffDays } from '../memberships/membership-rules.js';
@@ -108,6 +110,7 @@ export class CommunicationService {
     private readonly pgBoss: PgBossService,
     private readonly meta: MetaWhatsAppProvider,
     private readonly log: LogWhatsAppProvider,
+    private readonly cipher: SecretCipherService,
   ) {}
 
   // --- Encolado (outbox, dentro de la transacción del negocio) ---------------
@@ -244,7 +247,8 @@ export class CommunicationService {
         const result = await provider.send({
           baseUrl: this.config.get('WHATSAPP_API_BASE_URL'),
           phoneNumberId: settings.whatsappPhoneNumberId ?? '',
-          accessToken: settings.whatsappAccessToken ?? '',
+          // El token se guarda cifrado at-rest; se descifra solo en el punto de uso.
+          accessToken: useMeta ? this.cipher.decrypt(settings.whatsappAccessToken ?? '') : '',
           toPhone: message.toPhone,
           templateName: message.templateName,
           text,
@@ -346,13 +350,19 @@ export class CommunicationService {
 
   /** Corre los recordatorios para todos los negocios (handler del schedule 8 AM). */
   async runRemindersForAllTenants(): Promise<void> {
-    for (const tenantId of await this.allTenantIds()) {
+    const tenantIds = await this.allTenantIds();
+    let totalCreated = 0;
+    for (const tenantId of tenantIds) {
       try {
-        await this.enqueueExpirationReminders(tenantId);
+        const { created } = await this.enqueueExpirationReminders(tenantId);
+        totalCreated += created;
       } catch (error) {
         this.logger.error(`Recordatorios fallaron para el tenant ${tenantId}`, error as Error);
       }
     }
+    this.logger.log(
+      `Recordatorios de vencimiento: ${totalCreated} encolados en ${tenantIds.length} negocios.`,
+    );
   }
 
   // --- Barredor del outbox (reencola PENDING atascados) ----------------------
@@ -362,6 +372,7 @@ export class CommunicationService {
    * outbox). Para todos los negocios; corre en un schedule periódico.
    */
   async sweepPendingForAllTenants(): Promise<void> {
+    let totalRequeued = 0;
     for (const tenantId of await this.allTenantIds()) {
       const ids = await runWithTenant(tenantId, async () => {
         const stale = await this.prisma.db.communicationMessage.findMany({
@@ -378,6 +389,10 @@ export class CommunicationService {
         return stale.map((m) => m.id);
       });
       for (const id of ids) await this.publishSend(tenantId, id);
+      totalRequeued += ids.length;
+    }
+    if (totalRequeued > 0) {
+      this.logger.log(`Barredor de outbox: ${totalRequeued} mensajes PENDING reencolados.`);
     }
   }
 
@@ -501,6 +516,19 @@ export class CommunicationService {
     userId: string,
     input: UpdateTenantSettingsInput,
   ): Promise<TenantSettingsView> {
+    // Para habilitar WhatsApp o guardar un token se necesita la clave de cifrado:
+    // el token se almacena cifrado at-rest y debe poder descifrarse al enviar.
+    if (
+      !this.cipher.isConfigured &&
+      (input.whatsappEnabled || input.whatsappAccessToken !== undefined)
+    ) {
+      throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message:
+          'Falta configurar la clave de cifrado (ENCRYPTION_KEY) para habilitar WhatsApp o guardar credenciales.',
+      });
+    }
+
     const base = {
       whatsappEnabled: input.whatsappEnabled,
       whatsappPhoneNumberId: input.whatsappPhoneNumberId ?? null,
@@ -509,10 +537,12 @@ export class CommunicationService {
       welcomeEnabled: input.welcomeEnabled,
       paymentConfirmationEnabled: input.paymentConfirmationEnabled,
     };
-    const tokenPatch =
+    // Un token nuevo se cifra antes de persistir; vacío/omitido conserva el guardado.
+    const encryptedToken =
       input.whatsappAccessToken !== undefined
-        ? { whatsappAccessToken: input.whatsappAccessToken }
-        : {};
+        ? this.cipher.encrypt(input.whatsappAccessToken)
+        : null;
+    const tokenPatch = encryptedToken !== null ? { whatsappAccessToken: encryptedToken } : {};
 
     return this.prisma.withTenant(tenantId, async (tx) => {
       const row = await tx.tenantSettings.upsert({
@@ -520,7 +550,7 @@ export class CommunicationService {
         create: {
           tenantId,
           ...base,
-          whatsappAccessToken: input.whatsappAccessToken ?? null,
+          whatsappAccessToken: encryptedToken,
         },
         update: { ...base, ...tokenPatch },
       });

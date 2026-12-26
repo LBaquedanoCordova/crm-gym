@@ -14,12 +14,13 @@ import {
   limaToday,
 } from '../common/utils/time.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { bucketRevenue, computeRetention } from './report-calcs.js';
+import { bucketRevenue, computeComparison, computeRetention } from './report-calcs.js';
 import { buildReportExport } from './export/export.js';
 import type {
   AttendanceReportView,
   CashReportView,
   ClientsReportView,
+  ComparativeReportView,
   DashboardView,
   DelinquencyReportView,
   RetentionReportView,
@@ -250,6 +251,36 @@ export class ReportsService {
     };
   }
 
+  /**
+   * Reporte comparativo (producto §167): el rango seleccionado frente al período
+   * anterior equivalente (misma duración, inmediatamente previo). Compara ingresos,
+   * nuevos clientes, nuevas membresías y asistencias. Reutiliza las agregaciones ya
+   * existentes para cada ventana.
+   */
+  async comparative(tenantId: string, input: ReportRangeInput): Promise<ComparativeReportView> {
+    const current = this.resolveRange(input);
+    const previous = this.previousRange(current);
+
+    const [metricsCurrent, metricsPrevious] = await Promise.all([
+      this.periodMetrics(tenantId, current),
+      this.periodMetrics(tenantId, previous),
+    ]);
+
+    const metrics = PERIOD_METRICS.map(({ key, label }) => {
+      const value = metricsCurrent[key];
+      const prev = metricsPrevious[key];
+      return { key, label, current: value, previous: prev, ...computeComparison(value, prev) };
+    });
+
+    return {
+      from: current.from,
+      to: current.to,
+      previousFrom: previous.from,
+      previousTo: previous.to,
+      metrics,
+    };
+  }
+
   // --- Exportación (Excel/CSV/PDF) → base64 ----------------------------------
 
   /**
@@ -276,6 +307,8 @@ export class ReportsService {
         return this.retention(tenantId, input);
       case 'CASH':
         return this.cash(tenantId, input);
+      case 'COMPARATIVE':
+        return this.comparative(tenantId, input);
     }
   }
 
@@ -288,6 +321,37 @@ export class ReportsService {
       where: { tenantId, status: 'COMPLETED', createdAt: { gte: range.from, lte: range.to } },
     });
     return round2(Number(agg._sum.amount ?? 0));
+  }
+
+  /**
+   * Métricas de un período para el reporte comparativo: ingresos, nuevos clientes,
+   * nuevas membresías y asistencias. Reutiliza las mismas fuentes que los demás
+   * reportes, de modo que el comparativo y los reportes individuales nunca divergen.
+   */
+  private async periodMetrics(
+    tenantId: string,
+    range: Range,
+  ): Promise<Record<PeriodMetricKey, number>> {
+    const createdAt = { gte: range.from, lte: range.to };
+    const [revenue, newClients, newMemberships, stats] = await Promise.all([
+      this.sumPayments(tenantId, range),
+      this.prisma.db.client.count({ where: { tenantId, createdAt } }),
+      this.prisma.db.membership.count({ where: { tenantId, createdAt } }),
+      this.access.stats(tenantId, { from: range.from, to: range.to }),
+    ]);
+    return { revenue, newClients, newMemberships, attendances: stats.total };
+  }
+
+  /**
+   * Período anterior equivalente: misma duración que `range`, terminando justo antes
+   * de su inicio. `[from − span − 1ms, from − 1ms]`, con `span = to − from`. Así dos
+   * rangos consecutivos no se solapan ni dejan hueco.
+   */
+  private previousRange(range: Range): Range {
+    const span = range.to.getTime() - range.from.getTime();
+    const to = new Date(range.from.getTime() - 1);
+    const from = new Date(range.from.getTime() - span - 1);
+    return { from, to };
   }
 
   /** Clientes con membresía vigente en un día dado (no anulada, D dentro de vigencia). */
@@ -330,6 +394,17 @@ export class ReportsService {
 function ymdAnchor(ymd: string): Date {
   return new Date(`${ymd}T12:00:00.000Z`);
 }
+
+/** Claves de las métricas del reporte comparativo. */
+type PeriodMetricKey = 'revenue' | 'newClients' | 'newMemberships' | 'attendances';
+
+/** Métricas comparadas (clave + etiqueta), en el orden en que se muestran. */
+const PERIOD_METRICS: { key: PeriodMetricKey; label: string }[] = [
+  { key: 'revenue', label: 'Ingresos (S/)' },
+  { key: 'newClients', label: 'Nuevos clientes' },
+  { key: 'newMemberships', label: 'Nuevas membresías' },
+  { key: 'attendances', label: 'Asistencias' },
+];
 
 function emptyByMethod(): RevenueByMethod {
   const result = {} as RevenueByMethod;

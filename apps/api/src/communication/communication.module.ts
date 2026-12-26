@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module.js';
 import { JobsModule } from '../jobs/jobs.module.js';
+import { SecretCipherService } from '../common/crypto/secret-cipher.service.js';
 import { CommunicationJobs } from './communication.jobs.js';
 import { CommunicationRouter } from './communication.router.js';
 import { CommunicationService } from './communication.service.js';
@@ -21,6 +22,7 @@ import { LogWhatsAppProvider, MetaWhatsAppProvider } from './whatsapp.provider.j
     CommunicationJobs,
     MetaWhatsAppProvider,
     LogWhatsAppProvider,
+    SecretCipherService,
   ],
   exports: [CommunicationService, CommunicationRouter],
 })

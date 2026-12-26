@@ -49,6 +49,8 @@ services:
       # Jobs programados (pg-boss in-process) y WhatsApp (Fase 3).
       JOBS_ENABLED: ${JOBS_ENABLED:-true}
       WHATSAPP_API_BASE_URL: ${WHATSAPP_API_BASE_URL:-https://graph.facebook.com/v21.0}
+      # Clave de cifrado at-rest del token de WhatsApp (opcional; requerida para habilitarlo).
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
     ports:
       - '3000:3000'
     healthcheck:

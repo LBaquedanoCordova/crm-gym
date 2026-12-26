@@ -98,6 +98,32 @@ export function computeRetention(
   return { startCount, retained, churned, rate };
 }
 
+export interface ComparisonResult {
+  /** Diferencia absoluta (actual − anterior), redondeada a 2 decimales. */
+  delta: number;
+  /**
+   * Variación relativa como fracción ((actual − anterior) / anterior), redondeada a
+   * 4 decimales. `null` cuando el período anterior fue 0 y el actual no (crecimiento
+   * indefinido, no divisible); 0 cuando ambos son 0.
+   */
+  pct: number | null;
+}
+
+/**
+ * Compara una métrica entre el período actual y el anterior equivalente. Base de los
+ * reportes comparativos por período (producto §167). No divide por cero: si el
+ * anterior fue 0, la variación es `null` (o 0 si el actual también es 0).
+ */
+export function computeComparison(current: number, previous: number): ComparisonResult {
+  const delta = round2(current - previous);
+  if (previous === 0) return { delta, pct: current === 0 ? 0 : null };
+  return { delta, pct: round4((current - previous) / previous) };
+}
+
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function round4(value: number): number {
+  return Math.round(value * 10000) / 10000;
 }

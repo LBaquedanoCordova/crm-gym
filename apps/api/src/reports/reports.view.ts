@@ -98,6 +98,34 @@ export interface CashReportView {
   sessions: CashReportRow[];
 }
 
+/** Una métrica del reporte comparativo: actual vs período anterior equivalente. */
+export interface ComparativeMetric {
+  /** Clave estable de la métrica (p. ej. 'revenue'). */
+  key: string;
+  /** Etiqueta legible (español). */
+  label: string;
+  /** Valor del período actual. */
+  current: number;
+  /** Valor del período anterior equivalente. */
+  previous: number;
+  /** Diferencia absoluta (actual − anterior). */
+  delta: number;
+  /** Variación relativa (fracción); `null` si el anterior fue 0 y el actual no. */
+  pct: number | null;
+}
+
+/**
+ * Reporte comparativo por período (producto §167): el rango seleccionado frente al
+ * período anterior equivalente (misma duración, inmediatamente previo).
+ */
+export interface ComparativeReportView {
+  from: Date;
+  to: Date;
+  previousFrom: Date;
+  previousTo: Date;
+  metrics: ComparativeMetric[];
+}
+
 /** Resultado de una exportación: archivo en base64 (entrega por tRPC). */
 export interface ReportExportView {
   filename: string;

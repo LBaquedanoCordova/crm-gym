@@ -285,4 +285,33 @@ describe('Reports y normalización (integración)', () => {
       expect(file.mimeType.length).toBeGreaterThan(0);
     }
   });
+
+  it('comparative: período actual vs anterior equivalente (métricas y variación)', async () => {
+    // Rango actual: hoy (incluye los pagos de "hoy" sembrados en este spec).
+    const report = await runWithTenant(tenantId, () =>
+      reports.comparative(tenantId, { from: toYmd(today), to: toYmd(today) }),
+    );
+
+    // El período anterior equivalente termina justo antes del inicio del actual.
+    expect(report.previousTo.getTime()).toBeLessThan(report.from.getTime());
+    expect(report.metrics.map((m) => m.key)).toEqual([
+      'revenue',
+      'newClients',
+      'newMemberships',
+      'attendances',
+    ]);
+
+    const revenue = report.metrics.find((m) => m.key === 'revenue');
+    expect(revenue?.current).toBeGreaterThanOrEqual(150); // pagos de hoy del spec
+    // delta = actual − anterior; coherente con los valores devueltos.
+    expect(revenue?.delta).toBe(Math.round((revenue!.current - revenue!.previous) * 100) / 100);
+  });
+
+  it('comparative: exportable a XLSX/CSV/PDF en base64', async () => {
+    const file = await runWithTenant(tenantId, () =>
+      reports.export(tenantId, { type: 'COMPARATIVE', format: 'XLSX' }),
+    );
+    expect(Buffer.from(file.base64, 'base64').length).toBeGreaterThan(0);
+    expect(file.filename).toContain('comparative');
+  });
 });

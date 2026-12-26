@@ -35,6 +35,23 @@ export const envSchema = z.object({
   // son por negocio y viven en TenantSettings; sin ellas el provider corre en modo
   // log/disabled (el alta real de la cuenta y plantillas aprobadas es Fase 5).
   WHATSAPP_API_BASE_URL: z.string().min(1).default('https://graph.facebook.com/v21.0'),
+
+  // ---- Cifrado de secretos por tenant (Fase 3) ----
+  // Clave AES-256-GCM en base64 (32 bytes) para cifrar at-rest secretos por negocio
+  // (hoy el access_token de WhatsApp en TenantSettings). Opcional en runtime, pero
+  // REQUERIDA para habilitar WhatsApp con credenciales. Genera una con:
+  //   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  // Cadena vacía (p. ej. `ENCRYPTION_KEY=""` en .env o una var de entorno sin valor)
+  // se trata como no configurada.
+  ENCRYPTION_KEY: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .refine((value) => Buffer.from(value, 'base64').length === 32, {
+        message: 'ENCRYPTION_KEY debe ser 32 bytes en base64.',
+      })
+      .optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;

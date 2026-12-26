@@ -227,6 +227,13 @@ describe('Communication (integración)', () => {
     // Normaliza únicos y descendentes.
     expect(view.reminderOffsetsDays).toEqual([7, 3, 1]);
     expect(JSON.stringify(view)).not.toContain('super-secret-token');
+
+    // El token se guarda CIFRADO at-rest (nunca en claro en la BD).
+    const stored = await runWithTenant(tenantId, () =>
+      prisma.db.tenantSettings.findUnique({ where: { tenantId } }),
+    );
+    expect(stored?.whatsappAccessToken).toMatch(/^enc:v1:/);
+    expect(stored?.whatsappAccessToken).not.toContain('super-secret-token');
   });
 
   it('RLS: otro tenant no ve los mensajes', async () => {

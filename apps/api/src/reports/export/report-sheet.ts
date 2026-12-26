@@ -4,6 +4,7 @@ import type {
   AttendanceReportView,
   CashReportView,
   ClientsReportView,
+  ComparativeReportView,
   DelinquencyReportView,
   RetentionReportView,
   RevenueReportView,
@@ -54,6 +55,8 @@ export function toSheet(type: ReportType, data: unknown, range: { from: Date; to
       return retentionSheet(title, data as RetentionReportView);
     case 'CASH':
       return cashSheet(title, data as CashReportView);
+    case 'COMPARATIVE':
+      return comparativeSheet(title, data as ComparativeReportView);
   }
 }
 
@@ -137,6 +140,29 @@ function retentionSheet(title: string, data: RetentionReportView): Sheet {
       { metric: 'Tasa de retención', value: `${Math.round(data.rate * 100)}%` },
     ],
     summary: [],
+  };
+}
+
+function comparativeSheet(title: string, data: ComparativeReportView): Sheet {
+  return {
+    title,
+    columns: [
+      { header: 'Métrica', key: 'metric' },
+      { header: 'Actual', key: 'current' },
+      { header: 'Anterior', key: 'previous' },
+      { header: 'Δ', key: 'delta' },
+      { header: 'Var %', key: 'pct' },
+    ],
+    rows: data.metrics.map((m) => ({
+      metric: m.label,
+      current: m.current,
+      previous: m.previous,
+      delta: m.delta,
+      pct: m.pct == null ? '—' : `${(m.pct * 100).toFixed(1)}%`,
+    })),
+    summary: [
+      { label: 'Período anterior', value: `${ymd(data.previousFrom)} a ${ymd(data.previousTo)}` },
+    ],
   };
 }
 

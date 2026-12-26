@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Download } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Minus } from 'lucide-react';
 import {
   EXPORT_FORMATS,
   EXPORT_FORMAT_LABELS,
@@ -11,6 +11,7 @@ import {
   type ReportGroupBy,
   type ReportType,
 } from '@crm-gym/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
@@ -20,7 +21,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toaster';
-import { formatCurrency, formatDate, WEEKDAY_LABELS } from '@/lib/format';
+import { formatCurrency, formatDate, formatDateTime, WEEKDAY_LABELS } from '@/lib/format';
 import { trpc } from '@/lib/trpc';
 import { useCan } from '@/features/auth/use-can';
 import type { RouterOutputs } from '@/features/auth/auth-types';
@@ -76,6 +77,7 @@ export function ReportsPage() {
           <TabsTrigger value="attendance">Asistencia</TabsTrigger>
           <TabsTrigger value="retention">Retención</TabsTrigger>
           {financial && <TabsTrigger value="cash">Caja</TabsTrigger>}
+          {financial && <TabsTrigger value="comparative">Comparativo</TabsTrigger>}
         </TabsList>
 
         {financial && (
@@ -98,6 +100,11 @@ export function ReportsPage() {
         {financial && (
           <TabsContent value="cash">
             <CashTab range={range} />
+          </TabsContent>
+        )}
+        {financial && (
+          <TabsContent value="comparative">
+            <ComparativeTab range={range} />
           </TabsContent>
         )}
       </Tabs>
@@ -421,7 +428,13 @@ function CashTab({ range }: { range: Range }) {
     {
       accessorKey: 'openedAt',
       header: 'Apertura',
-      cell: (c) => formatDate(c.row.original.openedAt),
+      cell: (c) => formatDateTime(c.row.original.openedAt),
+    },
+    {
+      accessorKey: 'closedAt',
+      header: 'Cierre',
+      cell: (c) =>
+        c.row.original.closedAt == null ? '—' : formatDateTime(c.row.original.closedAt),
     },
     {
       accessorKey: 'openingAmount',
@@ -464,6 +477,150 @@ function CashTab({ range }: { range: Range }) {
             caption="Turnos de caja cerrados"
             emptyMessage="No hay turnos cerrados en el rango."
           />
+        </>
+      )}
+    </div>
+  );
+}
+
+// --- Comparativo por período -------------------------------------------------
+
+type ComparativeMetric = RouterOutputs['reports']['comparative']['metrics'][number];
+
+/** Formatea el valor de una métrica: soles para ingresos, entero para conteos. */
+function formatMetricValue(metric: ComparativeMetric): string {
+  return metric.key === 'revenue' ? formatCurrency(metric.current) : String(metric.current);
+}
+
+function formatMetricPrevious(metric: ComparativeMetric): string {
+  return metric.key === 'revenue' ? formatCurrency(metric.previous) : String(metric.previous);
+}
+
+/** Badge de variación: verde si sube, rojo si baja, neutro si igual o indefinido. */
+function VariationBadge({ pct }: { pct: number | null }) {
+  if (pct === null) {
+    return (
+      <Badge variant="muted">
+        <Minus className="h-3 w-3" aria-hidden />
+        n/d
+      </Badge>
+    );
+  }
+  const percent = `${pct > 0 ? '+' : ''}${(pct * 100).toFixed(1)}%`;
+  if (pct === 0) {
+    return (
+      <Badge variant="muted">
+        <Minus className="h-3 w-3" aria-hidden />
+        {percent}
+      </Badge>
+    );
+  }
+  const up = pct > 0;
+  return (
+    <Badge variant={up ? 'success' : 'danger'}>
+      {up ? (
+        <ArrowUp className="h-3 w-3" aria-hidden />
+      ) : (
+        <ArrowDown className="h-3 w-3" aria-hidden />
+      )}
+      {percent}
+    </Badge>
+  );
+}
+
+function ComparativeTab({ range }: { range: Range }) {
+  const { data, isLoading } = trpc.reports.comparative.useQuery(range);
+  const chartData = (data?.metrics ?? []).map((m) => ({
+    label: m.label,
+    variation: m.pct === null ? 0 : Math.round(m.pct * 1000) / 10,
+  }));
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <ExportButtons type="COMPARATIVE" range={range} />
+      </div>
+      {isLoading || !data ? (
+        <Skeleton className="h-64 w-full" />
+      ) : (
+        <>
+          <p className="text-xs text-[var(--color-muted-foreground)]">
+            Comparado con el período anterior equivalente ({formatDate(data.previousFrom)} a{' '}
+            {formatDate(data.previousTo)}).
+          </p>
+          <Card>
+            <CardContent className="overflow-x-auto py-4">
+              <table className="w-full text-left text-sm">
+                <caption className="sr-only">Comparativo por período</caption>
+                <thead className="text-xs uppercase tracking-wide text-[var(--color-muted-foreground)]">
+                  <tr>
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      Métrica
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">
+                      Actual
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">
+                      Anterior
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">
+                      Variación
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.metrics.map((m) => (
+                    <tr key={m.key} className="border-t border-[var(--color-border)]">
+                      <td className="px-3 py-2 font-medium">{m.label}</td>
+                      <td className="px-3 py-2 text-right">{formatMetricValue(m)}</td>
+                      <td className="px-3 py-2 text-right text-[var(--color-muted-foreground)]">
+                        {formatMetricPrevious(m)}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <div className="flex justify-end">
+                          <VariationBadge pct={m.pct} />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Variación por métrica (%)</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className={CHART_HEIGHT}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 8, right: 8, bottom: 8, left: -8 }}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="var(--color-border)"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11 }}
+                      stroke="var(--color-muted-foreground)"
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11 }}
+                      stroke="var(--color-muted-foreground)"
+                      unit="%"
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'var(--color-muted)' }}
+                      contentStyle={tooltipStyle}
+                      formatter={(value: number) => [`${value}%`, 'Variación']}
+                    />
+                    <Bar dataKey="variation" fill="var(--color-primary)" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
         </>
       )}
     </div>

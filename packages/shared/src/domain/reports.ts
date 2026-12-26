@@ -16,6 +16,7 @@ export const REPORT_TYPES = [
   'ATTENDANCE',
   'RETENTION',
   'CASH',
+  'COMPARATIVE',
 ] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
@@ -26,10 +27,14 @@ export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   ATTENDANCE: 'Asistencia',
   RETENTION: 'Retención',
   CASH: 'Caja',
+  COMPARATIVE: 'Comparativo',
 };
 
-/** Reportes financieros: solo owner/admin (producto §6: recepción no los ve). */
-export const FINANCIAL_REPORT_TYPES: readonly ReportType[] = ['REVENUE', 'CASH'];
+/**
+ * Reportes financieros: solo owner/admin (producto §6: recepción no los ve). El
+ * comparativo (§167) incluye ingresos, por lo que también es financiero.
+ */
+export const FINANCIAL_REPORT_TYPES: readonly ReportType[] = ['REVENUE', 'CASH', 'COMPARATIVE'];
 
 export function isFinancialReport(type: ReportType): boolean {
   return FINANCIAL_REPORT_TYPES.includes(type);

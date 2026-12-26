@@ -57,6 +57,11 @@ export class ReportsRouter {
         .input(reportRangeSchema)
         .query(({ ctx, input }) => this.reports.cash(ctx.user.tenantId, input)),
 
+      // Reporte comparativo por período (financiero: incluye ingresos, producto §167).
+      comparative: actionProcedure('report:financial')
+        .input(reportRangeSchema)
+        .query(({ ctx, input }) => this.reports.comparative(ctx.user.tenantId, input)),
+
       // Exportación (Excel/CSV/PDF) → base64. Los reportes financieros requieren
       // además report:financial.
       export: actionProcedure('report:export')

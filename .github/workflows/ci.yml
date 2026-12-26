@@ -91,6 +91,9 @@ jobs:
       JWT_REFRESH_SECRET: ci-refresh-secret-0123456789abcdef0123456789
       # pg-boss no arranca en los tests (se invocan los handlers directamente).
       JOBS_ENABLED: 'false'
+      # Clave de cifrado de PRUEBA (32 bytes en base64): el cifrado at-rest del token
+      # de WhatsApp la exige en los tests de integración de settings.
+      ENCRYPTION_KEY: BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -132,6 +135,7 @@ jobs:
       JWT_REFRESH_SECRET: ci-refresh-secret-0123456789abcdef0123456789
       # pg-boss apagado: el E2E ejercita solo la UI, no los cron.
       JOBS_ENABLED: 'false'
+      ENCRYPTION_KEY: BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -144,6 +148,15 @@ jobs:
       - run: pnpm --filter @crm-gym/api db:migrate
       # El flujo feliz usa las credenciales del seed demo (tenant `demo-gym`).
       - run: pnpm --filter @crm-gym/api db:seed
+      # Caché de los navegadores de Playwright: evita redescargar Chromium en cada
+      # corrida. La key se ata al lockfile (la versión de Playwright vive ahí), así
+      # un bump invalida la caché automáticamente.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright browser
         run: pnpm test:e2e:install
       - run: pnpm test:e2e

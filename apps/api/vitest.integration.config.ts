@@ -21,6 +21,10 @@ try {
 // después de cargar el `.env` para que valga en local y en CI por igual.
 process.env.JOBS_ENABLED = 'false';
 
+// Clave de cifrado determinista para tests (NO productiva): el cifrado at-rest del
+// token de WhatsApp (settings) la exige. Si el entorno ya trae una, se respeta.
+process.env.ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString('base64');
+
 export default defineConfig({
   test: {
     globals: true,

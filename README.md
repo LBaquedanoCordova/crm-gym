@@ -265,17 +265,18 @@ pnpm --filter @crm-gym/api test:int
 
 Se definen en `.env` (copia de `env.example`). Resumen:
 
-| Variable                                   | Propósito                                                                    |
-| ------------------------------------------ | ---------------------------------------------------------------------------- |
-| `DATABASE_URL`                             | Conexión de runtime (rol `app_user`, sujeto a RLS)                           |
-| `DATABASE_MIGRATION_URL`                   | Conexión de migración/seed (rol owner, BYPASSRLS)                            |
-| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Secretos JWT (≥ 32 chars, distintos entre sí)                                |
-| `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL`       | Vida del access (~15m) y refresh (7d)                                        |
-| `WEB_ORIGIN`                               | Origen del SPA (CORS con credenciales)                                       |
-| `COOKIE_DOMAIN` / `COOKIE_SECURE`          | Dominio y flag Secure de las cookies                                         |
-| `TRUST_PROXY`                              | Saltos de proxy de confianza para derivar la IP real (0 local, 1 tras proxy) |
-| `POSTGRES_*`                               | Credenciales de Postgres para docker-compose                                 |
-| `VITE_API_URL`                             | Endpoint tRPC para el navegador                                              |
+| Variable                                   | Propósito                                                                                                                           |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                             | Conexión de runtime (rol `app_user`, sujeto a RLS)                                                                                  |
+| `DATABASE_MIGRATION_URL`                   | Conexión de migración/seed (rol owner, BYPASSRLS)                                                                                   |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Secretos JWT (≥ 32 chars, distintos entre sí)                                                                                       |
+| `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL`       | Vida del access (~15m) y refresh (7d)                                                                                               |
+| `WEB_ORIGIN`                               | Origen del SPA (CORS con credenciales)                                                                                              |
+| `COOKIE_DOMAIN` / `COOKIE_SECURE`          | Dominio y flag Secure de las cookies                                                                                                |
+| `TRUST_PROXY`                              | Saltos de proxy de confianza para derivar la IP real (0 local, 1 tras proxy)                                                        |
+| `ENCRYPTION_KEY`                           | Clave AES-256-GCM (base64, 32 bytes) para cifrar el `access_token` de WhatsApp at-rest; opcional, requerida para habilitar WhatsApp |
+| `POSTGRES_*`                               | Credenciales de Postgres para docker-compose                                                                                        |
+| `VITE_API_URL`                             | Endpoint tRPC para el navegador                                                                                                     |
 
 > `.env` nunca se versiona; `env.example` sí (es la plantilla).
 
@@ -352,8 +353,9 @@ El frontend replica los chequeos con guards `beforeLoad` (UX); **el servidor sie
   - Caja/pagos: cobro atómico (activa membresía + recibo), caja obligatoria, arqueo que cuadra, anulación que deja de contar, cierre idempotente y confirmación de pago encolada (outbox) en la misma transacción.
   - Acceso/asistencia: validación de vigencia (vigente/gracia/vencido/sin membresía), check-in por QR y listas de seguimiento (morosos, riesgo de abandono).
   - Comunicación (Fase 3): outbox de bienvenida, envío en modo log, recordatorios con dedup por período y settings sin exponer el token.
-  - Reportes (Fase 3): ingresos/retención/clientes/morosidad/asistencia/caja, normalización diaria de membresías (EXPIRED + auto-reanudación) y exportación Excel/CSV/PDF en base64.
-- **E2E (Playwright):** flujo feliz de UI (login → dashboard con KPIs); se amplía a flujos cross-module en Fase 6.
+  - Reportes (Fase 3): ingresos/retención/clientes/morosidad/asistencia/caja, **comparativo por período** (actual vs período anterior equivalente), normalización diaria de membresías (EXPIRED + auto-reanudación) y exportación Excel/CSV/PDF en base64.
+  - Comunicación (Fase 3): cifrado at-rest del `access_token` de WhatsApp (`secret-cipher`) y guardado que exige `ENCRYPTION_KEY`.
+- **E2E (Playwright):** flujo feliz de UI (login → dashboard con KPIs) y flujos de Fase 3 por rol (owner ve el reporte comparativo y la configuración de comunicación; recepción no ve las pestañas financieras ni la configuración). La matriz cross-module completa se amplía en Fase 6.
 
 ```powershell
 pnpm test                               # unit (API + Web)

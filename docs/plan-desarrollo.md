@@ -338,10 +338,15 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, §10, §11, §13, §17)
 - **`communication:send` retirada.** Era una acción RBAC declarada sin ningún procedimiento que la exigiera (el contacto por `wa.me` lo abre el navegador). Se eliminó para no dejar configuración muerta.
 - **Cobertura de pruebas ampliada.** Tests unitarios de los helpers de fecha de Lima (límites de día) y de la matriz RBAC de Fase 3 (reportes/comunicación/settings por rol); integración del outbox de confirmación de pago (encolado en la misma transacción del cobro), de la exportación (base64 XLSX/CSV/PDF) y de los reportes de clientes/asistencia/morosidad/caja.
 
-**Pendiente de Fase 3 diferido a Fase 6 (rastreado):**
+**Cierre de Fase 3 al 100% (2026-12-26):**
 
-- **Reportes avanzados comparativos por período** (`docs/definicion-producto.md` §167, **Imprescindible**): comparación período vs período anterior. Hoy existen la serie temporal (día/semana/mes) y la retención (inicio vs fin del rango), pero no el delta período-sobre-período. Debe quedar implementado antes del cierre de Fase 6 (que valida todas las funcionalidades Imprescindible). El resto del alcance de Reportes de Fase 3 está completo.
-- **E2E cross-module** (alta → cobro → WhatsApp → ingreso → reporte, etc.): el arnés de Fase 3 cubre el flujo feliz login → dashboard; los flujos cross-module son parte del alcance explícito de Fase 6.
+- **Reportes avanzados comparativos por período** (`docs/definicion-producto.md` §167, **Imprescindible**): **implementado**. Nuevo reporte `COMPARATIVE` que compara el rango seleccionado contra el **período anterior equivalente** (misma duración, inmediatamente previo): ingresos, nuevos clientes, nuevas membresías y asistencias, cada métrica con delta y variación %. Gateado por `report:financial` (incluye ingresos; recepción no lo ve, producto §6). UI con tabla + gráfico de variación y exportación Excel/CSV/PDF; lógica pura `computeComparison` test-first. Ya no hay ninguna funcionalidad **Imprescindible** de Fase 3 pendiente.
+- **Cifrado at-rest del `whatsappAccessToken`**: el token de WhatsApp (settings del negocio) se guarda **cifrado** (AES-256-GCM, clave `ENCRYPTION_KEY`); se descifra solo en el punto de envío. Habilitar WhatsApp o guardar credenciales exige la clave configurada. Compatibilidad con valores heredados en claro (no había credenciales reales).
+- **E2E de Fase 3**: se añaden flujos de UI por rol (owner ve el reporte Comparativo y la configuración de Comunicación; recepción no ve las pestañas financieras ni la configuración), que validan el gating end-to-end. Caché de navegadores de Playwright en CI.
+
+**Diferido a Fase 6 (rastreado):**
+
+- **E2E cross-module completos** (alta → cobro → WhatsApp → ingreso → reporte en una sola corrida, renovación → recordatorio, etc.): el arnés cubre el flujo feliz login → dashboard y los flujos de Fase 3 por rol; la matriz cross-module completa es parte del alcance explícito de Fase 6.
 
 ---
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { bucketRevenue, computeRetention, limaBucketKey } from './report-calcs.js';
+import {
+  bucketRevenue,
+  computeComparison,
+  computeRetention,
+  limaBucketKey,
+} from './report-calcs.js';
 
 // Instante UTC cuyo día de Lima (UTC-5) es conocido.
 const at = (iso: string): Date => new Date(iso);
@@ -68,5 +73,31 @@ describe('computeRetention', () => {
     const result = computeRetention(['a', 'b'], ['a', 'b', 'c']);
     expect(result.rate).toBe(1);
     expect(result.churned).toBe(0);
+  });
+});
+
+describe('computeComparison', () => {
+  it('crecimiento: delta positivo y variación como fracción', () => {
+    expect(computeComparison(150, 100)).toEqual({ delta: 50, pct: 0.5 });
+  });
+
+  it('caída: delta negativo y variación negativa', () => {
+    expect(computeComparison(80, 100)).toEqual({ delta: -20, pct: -0.2 });
+  });
+
+  it('período anterior en cero: variación indefinida (null), no divide por cero', () => {
+    expect(computeComparison(100, 0)).toEqual({ delta: 100, pct: null });
+  });
+
+  it('sin cambios: delta y variación en cero', () => {
+    expect(computeComparison(100, 100)).toEqual({ delta: 0, pct: 0 });
+  });
+
+  it('ambos en cero: delta y variación en cero', () => {
+    expect(computeComparison(0, 0)).toEqual({ delta: 0, pct: 0 });
+  });
+
+  it('redondea delta a 2 decimales y variación a 4', () => {
+    expect(computeComparison(10, 3)).toEqual({ delta: 7, pct: 2.3333 });
   });
 });
