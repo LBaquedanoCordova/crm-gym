@@ -23,6 +23,8 @@ import { CashPage } from '@/features/cash/cash-page';
 import { CheckinPage } from '@/features/access/checkin-page';
 import { AttendanceStatsPage } from '@/features/access/attendance-stats';
 import { FollowUpPage } from '@/features/follow-up/follow-up-page';
+import { ReportsPage } from '@/features/reports/reports-page';
+import { CommunicationPage } from '@/features/communication/communication-page';
 
 function NotFound() {
   return (
@@ -168,6 +170,20 @@ const attendanceRoute = createRoute({
   component: AttendanceStatsPage,
 });
 
+const reportsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/reports',
+  beforeLoad: requireAction('report:read'),
+  component: ReportsPage,
+});
+
+const communicationRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/communication',
+  beforeLoad: requireAction('communication:read'),
+  component: CommunicationPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   authedRoute.addChildren([
@@ -182,6 +198,8 @@ const routeTree = rootRoute.addChildren([
     checkinRoute,
     followUpRoute,
     attendanceRoute,
+    reportsRoute,
+    communicationRoute,
   ]),
 ]);
 

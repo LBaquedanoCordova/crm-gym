@@ -140,6 +140,43 @@ describe('Payments/Cash (integración)', () => {
     expect(Number(closed.difference)).toBe(0);
   });
 
+  it('un cobro encola la confirmación de pago (outbox PENDING) en la misma transacción', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const documentNumber = String(++docSeq);
+    const client = await runWithTenant(tenantId, () =>
+      clients.create(tenantId, userId, {
+        firstName: 'Con',
+        lastName: documentNumber,
+        documentType: 'DNI',
+        documentNumber,
+        phone: '987654321',
+      }),
+    );
+    await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        {
+          operation: 'ASSIGN',
+          clientId: client.id,
+          planId,
+          method: 'CASH',
+          idempotencyKey: randomUUID(),
+        },
+        false,
+      ),
+    );
+    const messages = await runWithTenant(tenantId, () =>
+      prisma.db.communicationMessage.findMany({
+        where: { clientId: client.id, type: 'PAYMENT_CONFIRMATION' },
+      }),
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0].status).toBe('PENDING');
+    expect(messages[0].toPhone).toBe('51987654321');
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 100 }));
+  });
+
   it('un pago anulado deja de contar en el arqueo', async () => {
     await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
     const clientId = await newClient();

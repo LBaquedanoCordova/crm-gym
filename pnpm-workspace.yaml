@@ -1,6 +1,10 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+# Fuerza la versión parcheada de unzipper (transitiva de exceljs): la <=0.12.4
+# tiene una vulnerabilidad alta (Zip Slip, GHSA-2756-j7rr-9464).
+overrides:
+  exceljs>unzipper: '>=0.12.5'
 # No reinstalar automáticamente antes de `pnpm run`/`exec`. Local y CI instalan
 # de forma explícita; además evita que el contenedor dev del web (node_modules
 # por volúmenes anónimos sobre bind-mount) intente purgar/reinstalar sin TTY.

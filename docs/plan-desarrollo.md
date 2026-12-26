@@ -265,7 +265,7 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, "Refinamientos post-Fas
 
 ---
 
-### Fase 3: Communication + Reports/Dashboard
+### Fase 3: Communication + Reports/Dashboard — ✅ Completa
 
 **Alcance:**
 
@@ -315,6 +315,38 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, "Refinamientos post-Fas
 - El dashboard muestra datos correctos y actualizados.
 - Los reportes se exportan a Excel/CSV y PDF con filtros aplicados.
 - La lista de contacto muestra correctamente morosos, por vencer y riesgo de abandono.
+
+**Decisiones y refinamientos de cierre (2026-12-25):**
+
+- **Cadencia de recordatorios — offsets `[7, 1]` + manual (no diario).** El recordatorio de vencimiento se envía en offsets de día configurables por negocio (`TenantSettings.reminderOffsetsDays`, por defecto 7 y 1 días antes), con un tope efectivo de 2 envíos automáticos por ciclo. Se descartó "diario" (texto literal previo del alcance): en la ventana de 7 días implicaría hasta 7 mensajes por cliente/ciclo, hostiga al socio, consume cuota y degrada la **calidad del número** ante Meta (riesgo de que pausen la plantilla). Tras el vencimiento no hay acoso automático: el socio pasa a la lista de **morosos** para seguimiento manual por `wa.me`. El job 8:00 AM corre a diario pero solo envía a las membresías cuyo `endDate − hoy` cae en un offset configurado y que aún no tienen mensaje para ese período (dedup por índice único). Regla de negocio registrada en `docs/definicion-producto.md` (§5 y §8).
+- **Patrón outbox para envíos.** El envío a Meta no se acopla a la transacción de alta/cobro: se inserta un `CommunicationMessage` PENDING en la misma transacción y el job se publica tras el commit (reintentos vía pg-boss + un barredor que reencola PENDING atascados). Así un fallo de Meta nunca hace fallar la caja ni el registro de clientes.
+- **`TenantSettings` (1:1 con Tenant, RLS)** guarda la configuración de mensajería por negocio (`whatsappEnabled`, `whatsappPhoneNumberId`, `whatsappAccessToken`, flags por tipo de mensaje y offsets). El `access_token` nunca se devuelve a la UI (la API solo expone `whatsappConfigured: boolean`). Punto de extensión para la activación de módulos de Fase 4.
+- **WhatsApp en modo log/disabled en local.** El alta real de la cuenta WhatsApp Business, su verificación y las plantillas aprobadas son de Fase 5. Si el tenant no tiene credenciales, el `WhatsAppProvider` registra en log en vez de llamar a Meta; los tests mockean el proveedor. Toda la fase corre en local sin credenciales reales.
+- **Normalización de estado de membresía (job 6:00 AM).** El job escribe `EXPIRED` pasada la gracia y **reanuda** automáticamente los congelamientos vencidos (reconcilia el `MembershipFreeze`), cerrando la deuda declarada en el cierre de Fase 1 (antes `EXPIRED`/reanudación eran solo derivados en lectura).
+- **Reportes financieros gateados.** Nueva acción `report:financial` (owner/admin) separada de `report:read`: recepción ve reportes operativos pero no los financieros (ingresos, caja), coherente con `docs/definicion-producto.md` §6. El dashboard omite los KPIs financieros cuando el rol no tiene el permiso.
+- **"Ventas de productos" oculto hasta Fase 4.** El KPI y el reporte de inventario dependen del módulo Inventory (Fase 4); el resto del dashboard queda completo.
+- **Exportación de reportes por base64 vía tRPC.** Las descargas (xlsx/csv/pdf) se devuelven como base64 en una mutación tRPC y el front dispara la descarga, manteniendo "API 100% tRPC" (sin superficie REST nueva).
+- **pg-boss in-process (una instancia).** Los cron corren dentro del contenedor API con conexión owner (crea su schema `pgboss` y opera cross-tenant; los handlers fijan el tenant con `runWithTenant`). Con múltiples réplicas el cron se dispararía por réplica: el lock/single-scheduler queda documentado para Fase 5 (hoy 1 instancia). Guard `JOBS_ENABLED` (false en test/CI) para no arrancar pg-boss en los tests.
+- **Primeros E2E (Playwright).** Arnés mínimo con un flujo feliz (login → dashboard con KPIs) y job `e2e` en CI (Postgres + migraciones + seed + navegador). Se amplía a flujos cross-module en Fase 6.
+
+Detalle técnico en `docs/arquitectura-tecnica.md` (§2, §10, §11, §13, §17).
+
+**Refinamientos de cierre (2026-12-25), sin deuda hacia Fase 4:**
+
+- **Rango de fechas de reportes en hora de Lima.** El filtro de rango pasó a recibir `YYYY-MM-DD` y resolverse a los límites del día calendario de **Lima** en el backend (antes el front mezclaba medianoche UTC con fin de día en la zona del navegador, desfasando los límites). Coherente end-to-end con el dashboard y el resto del sistema. Los timestamps de los exportes (apertura/cierre de caja) también se formatean en Lima.
+- **Export solo para owner/admin en la UI.** Recepción tiene `report:read` pero no `report:export`: el frontend ahora oculta los botones de descarga (antes se mostraban y fallaban con 403). Se corrigió la referencia obsoleta en la doc (`report:export` nunca fue de recepción).
+- **`communication:send` retirada.** Era una acción RBAC declarada sin ningún procedimiento que la exigiera (el contacto por `wa.me` lo abre el navegador). Se eliminó para no dejar configuración muerta.
+- **Cobertura de pruebas ampliada.** Tests unitarios de los helpers de fecha de Lima (límites de día) y de la matriz RBAC de Fase 3 (reportes/comunicación/settings por rol); integración del outbox de confirmación de pago (encolado en la misma transacción del cobro), de la exportación (base64 XLSX/CSV/PDF) y de los reportes de clientes/asistencia/morosidad/caja.
+
+**Cierre de Fase 3 al 100% (2026-12-26):**
+
+- **Reportes avanzados comparativos por período** (`docs/definicion-producto.md` §167, **Imprescindible**): **implementado**. Nuevo reporte `COMPARATIVE` que compara el rango seleccionado contra el **período anterior equivalente** (misma duración, inmediatamente previo): ingresos, nuevos clientes, nuevas membresías y asistencias, cada métrica con delta y variación %. Gateado por `report:financial` (incluye ingresos; recepción no lo ve, producto §6). UI con tabla + gráfico de variación y exportación Excel/CSV/PDF; lógica pura `computeComparison` test-first. Ya no hay ninguna funcionalidad **Imprescindible** de Fase 3 pendiente.
+- **Cifrado at-rest del `whatsappAccessToken`**: el token de WhatsApp (settings del negocio) se guarda **cifrado** (AES-256-GCM, clave `ENCRYPTION_KEY`); se descifra solo en el punto de envío. Habilitar WhatsApp o guardar credenciales exige la clave configurada. Compatibilidad con valores heredados en claro (no había credenciales reales).
+- **E2E de Fase 3**: se añaden flujos de UI por rol (owner ve el reporte Comparativo y la configuración de Comunicación; recepción no ve las pestañas financieras ni la configuración), que validan el gating end-to-end. Caché de navegadores de Playwright en CI.
+
+**Diferido a Fase 6 (rastreado):**
+
+- **E2E cross-module completos** (alta → cobro → WhatsApp → ingreso → reporte en una sola corrida, renovación → recordatorio, etc.): el arnés cubre el flujo feliz login → dashboard y los flujos de Fase 3 por rol; la matriz cross-module completa es parte del alcance explícito de Fase 6.
 
 ---
 

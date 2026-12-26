@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import {
+  GRACE_PERIOD_DAYS,
   MAX_FREEZE_DAYS_PER_PERIOD,
   MIN_DAYS_TO_FREEZE,
   type AssignMembershipInput,
@@ -12,7 +13,9 @@ import { AuditService } from '../audit/audit.service.js';
 import { limaToday } from '../common/utils/time.js';
 import { Prisma, type Client, type Membership, type MembershipPlan } from '../prisma/client.js';
 import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
+import { runWithTenant } from '../prisma/tenant-context.js';
 import {
+  addDays,
   applyDiscount,
   applyFreeze,
   canFreeze,
@@ -57,6 +60,8 @@ export interface PreparedRenew {
 
 @Injectable()
 export class MembershipsService {
+  private readonly logger = new Logger(MembershipsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -451,6 +456,113 @@ export class MembershipsService {
       );
       return updated;
     });
+  }
+
+  // --- Normalización diaria de estados (job 6 AM) ---------------------------
+
+  /**
+   * Normaliza los estados almacenados de las membresías de un negocio (job diario
+   * 6:00 AM, antes de los recordatorios de las 8:00 AM):
+   *  1) Auto-reanuda las pausas vencidas (FROZEN con `frozenUntil <= hoy`),
+   *     reconciliando los días no usados (reutiliza `reconcileResume`), como lo hace
+   *     la reanudación manual pero disparado por el sistema.
+   *  2) Marca `EXPIRED` las ACTIVE cuyo vencimiento ya pasó el período de gracia
+   *     (`endDate < hoy − gracia`), alineando el estado almacenado con el derivado.
+   * Las acciones se auditan como del sistema (sin usuario). Idempotente por día.
+   */
+  async runDailyNormalization(tenantId: string): Promise<{ resumed: number; expired: number }> {
+    return runWithTenant(tenantId, async () => {
+      const today = limaToday();
+      let resumed = 0;
+      let expired = 0;
+
+      const frozen = await this.prisma.db.membership.findMany({
+        where: { tenantId, status: 'FROZEN', frozenUntil: { not: null, lte: today } },
+      });
+      for (const m of frozen) {
+        const openFreeze = await this.findOpenFreeze(tenantId, m.id);
+        const reconciled = openFreeze
+          ? reconcileResume(
+              m.endDate,
+              m.frozenDaysUsed,
+              openFreeze.days,
+              openFreeze.startDate,
+              today,
+            )
+          : null;
+        await this.prisma.withTenant(tenantId, async (tx) => {
+          await tx.membership.update({
+            where: { id: m.id },
+            data: reconciled
+              ? {
+                  status: 'ACTIVE',
+                  frozenUntil: null,
+                  endDate: reconciled.newEndDate,
+                  frozenDaysUsed: reconciled.frozenDaysUsed,
+                }
+              : { status: 'ACTIVE', frozenUntil: null },
+          });
+          if (openFreeze && reconciled) {
+            await tx.membershipFreeze.update({
+              where: { id: openFreeze.id },
+              data: {
+                resumedAt: today,
+                effectiveDays: reconciled.effectiveDays,
+                newEndDate: reconciled.newEndDate,
+              },
+            });
+          }
+          await this.audit.record(
+            {
+              action: 'membership.auto-resume',
+              entity: 'membership',
+              entityId: m.id,
+              userId: null,
+              ...(reconciled ? { metadata: { effectiveDays: reconciled.effectiveDays } } : {}),
+            },
+            tx,
+          );
+        });
+        resumed += 1;
+      }
+
+      const graceCutoff = addDays(today, -GRACE_PERIOD_DAYS);
+      const toExpire = await this.prisma.db.membership.findMany({
+        where: { tenantId, status: 'ACTIVE', endDate: { lt: graceCutoff } },
+        select: { id: true },
+      });
+      if (toExpire.length > 0) {
+        await this.prisma.withTenant(tenantId, async (tx) => {
+          for (const m of toExpire) {
+            await tx.membership.update({ where: { id: m.id }, data: { status: 'EXPIRED' } });
+            await this.audit.record(
+              {
+                action: 'membership.auto-expire',
+                entity: 'membership',
+                entityId: m.id,
+                userId: null,
+              },
+              tx,
+            );
+            expired += 1;
+          }
+        });
+      }
+
+      return { resumed, expired };
+    });
+  }
+
+  /** Corre la normalización diaria para todos los negocios (handler del schedule 6 AM). */
+  async runDailyNormalizationForAllTenants(): Promise<void> {
+    const tenants = await this.prisma.db.tenant.findMany({ select: { id: true } });
+    for (const tenant of tenants) {
+      try {
+        await this.runDailyNormalization(tenant.id);
+      } catch (error) {
+        this.logger.error(`Normalización falló para el tenant ${tenant.id}`, error as Error);
+      }
+    }
   }
 
   // --- helpers --------------------------------------------------------------

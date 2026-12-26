@@ -48,6 +48,18 @@ export const ACTIONS = [
   'access:read',
   'access:checkin',
   'attendance:read',
+  // Reportes y dashboard (Fase 3). `report:financial` (ingresos, caja) es sensible:
+  // solo owner/admin (producto §6: recepción no ve reportes financieros completos).
+  'report:read',
+  'report:financial',
+  'report:export',
+  // Comunicación (Fase 3): lista de contacto y seguimiento de envíos. El contacto
+  // manual por `wa.me` lo abre el navegador (no hay acción de envío en el servidor).
+  'communication:read',
+  // Configuración del negocio (Fase 3): settings de mensajería. `update` incluye
+  // credenciales de WhatsApp (config sensible): solo owner (producto §6).
+  'settings:read',
+  'settings:update',
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -87,6 +99,15 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     'access:read',
     'access:checkin',
     'attendance:read',
+    // Reportes: admin ve todo (incluidos financieros) y exporta.
+    'report:read',
+    'report:financial',
+    'report:export',
+    // Comunicación: ve el seguimiento y contacta por wa.me.
+    'communication:read',
+    // Configuración: admin consulta los settings de mensajería, pero NO los edita
+    // (credenciales de WhatsApp = configuración sensible, reservada a owner).
+    'settings:read',
   ]),
   RECEPTIONIST: new Set<Action>([
     'client:read',
@@ -107,6 +128,10 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     'access:read',
     'access:checkin',
     'attendance:read',
+    // Reportes: solo los básicos (no financieros, no exportación).
+    'report:read',
+    // Comunicación: ve la lista de contacto y contacta por wa.me (manual).
+    'communication:read',
   ]),
 };
 

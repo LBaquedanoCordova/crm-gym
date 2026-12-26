@@ -8,6 +8,8 @@ import { PlansRouter } from '../memberships/plans.router.js';
 import { CashRouter } from '../payments/cash.router.js';
 import { PaymentsRouter } from '../payments/payments.router.js';
 import { AccessRouter } from '../access/access.router.js';
+import { CommunicationRouter } from '../communication/communication.router.js';
+import { ReportsRouter } from '../reports/reports.router.js';
 import { UsersRouter } from '../users/users.router.js';
 
 @Injectable()
@@ -21,6 +23,8 @@ export class TrpcRouter {
     private readonly cashRouter: CashRouter,
     private readonly paymentsRouter: PaymentsRouter,
     private readonly accessRouter: AccessRouter,
+    private readonly communicationRouter: CommunicationRouter,
+    private readonly reportsRouter: ReportsRouter,
     private readonly auditRouter: AuditRouter,
   ) {}
 
@@ -34,6 +38,8 @@ export class TrpcRouter {
       cash: this.cashRouter.build(),
       payments: this.paymentsRouter.build(),
       access: this.accessRouter.build(),
+      communication: this.communicationRouter.build(),
+      reports: this.reportsRouter.build(),
       audit: this.auditRouter.build(),
     });
   }

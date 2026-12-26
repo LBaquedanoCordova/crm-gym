@@ -99,6 +99,28 @@ enum AccessResult {
   DENIED
 }
 
+/// Tipo de mensaje automático (Fase 3). Los 3 únicos del sistema (producto §8).
+enum MessageType {
+  WELCOME
+  PAYMENT_CONFIRMATION
+  EXPIRATION_REMINDER
+}
+
+/// Canal: WhatsApp API (automático, de pago) o enlace wa.me (manual, sin costo).
+enum MessageChannel {
+  WHATSAPP
+  WA_ME
+}
+
+/// Estado del mensaje en el outbox: pendiente, enviado, fallido (reintentable) u
+/// omitido por regla de negocio (sin teléfono / canal deshabilitado).
+enum MessageStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
 /// Gimnasio-cliente del CRM. Tabla de registro (sin RLS): el slug se resuelve
 /// antes de autenticar. Las escrituras ocurren vía rol owner (seed / onboarding).
 model Tenant {
@@ -119,6 +141,8 @@ model Tenant {
   payments          Payment[]
   cashExpenses      CashExpense[]
   attendances       Attendance[]
+  settings          TenantSettings?
+  messages          CommunicationMessage[]
 
   @@map("tenants")
 }
@@ -212,10 +236,11 @@ model Client {
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant      Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   memberships Membership[]
   payments    Payment[]
   attendances Attendance[]
+  messages    CommunicationMessage[]
 
   @@unique([tenantId, documentType, documentNumber])
   @@unique([tenantId, accessCode])
@@ -277,10 +302,11 @@ model Membership {
   tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   client    Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
   plan      MembershipPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
-  createdBy   User?              @relation("MembershipCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy   User?                  @relation("MembershipCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   freezes     MembershipFreeze[]
   payments    Payment[]
   attendances Attendance[]
+  messages    CommunicationMessage[]
 
   @@index([tenantId])
   @@index([tenantId, clientId])
@@ -450,4 +476,70 @@ model Attendance {
   @@index([tenantId, checkedInAt])
   @@index([tenantId, clientId, checkedInAt])
   @@map("attendances")
+}
+
+/// Configuración de mensajería por negocio (Fase 3), 1:1 con el tenant. Guarda las
+/// credenciales de WhatsApp (phone_number_id + access_token) y los flags/offsets de
+/// los avisos automáticos. Sin credenciales (o deshabilitado), el WhatsAppProvider
+/// corre en modo log/disabled. Punto de extensión para la activación de módulos
+/// (Fase 4). Tenant-scoped (RLS). El access_token es sensible: la API no lo expone.
+model TenantSettings {
+  id                         String   @id @default(uuid()) @db.Uuid
+  tenantId                   String   @unique @map("tenant_id") @db.Uuid
+  whatsappEnabled            Boolean  @default(false) @map("whatsapp_enabled")
+  whatsappPhoneNumberId      String?  @map("whatsapp_phone_number_id")
+  whatsappAccessToken        String?  @map("whatsapp_access_token")
+  reminderEnabled            Boolean  @default(true) @map("reminder_enabled")
+  // Offsets (días antes del vencimiento) de los recordatorios automáticos.
+  reminderOffsetsDays        Int[]    @default([7, 1]) @map("reminder_offsets_days")
+  welcomeEnabled             Boolean  @default(true) @map("welcome_enabled")
+  paymentConfirmationEnabled Boolean  @default(true) @map("payment_confirmation_enabled")
+  createdAt                  DateTime @default(now()) @map("created_at")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_settings")
+}
+
+/// Mensaje de comunicación (Fase 3): outbox + bitácora. Los envíos automáticos se
+/// insertan PENDING en la misma transacción que la operación que los dispara
+/// (alta de cliente, cobro) y un worker de pg-boss los envía con reintentos
+/// (patrón outbox transaccional). Los recordatorios se deduplican por período con
+/// el índice único (tenant, membership, type, period_end): como los demás tipos
+/// dejan `membership_id`/`period_end` en NULL (distintos en Postgres), no bloquean.
+/// Tenant-scoped (RLS).
+model CommunicationMessage {
+  id                String         @id @default(uuid()) @db.Uuid
+  tenantId          String         @map("tenant_id") @db.Uuid
+  type              MessageType
+  channel           MessageChannel @default(WHATSAPP)
+  status            MessageStatus  @default(PENDING)
+  clientId          String?        @map("client_id") @db.Uuid
+  membershipId      String?        @map("membership_id") @db.Uuid
+  toPhone           String?        @map("to_phone")
+  templateName      String?        @map("template_name")
+  // Parámetros del mensaje (nombre, plan, fecha…) para render de plantilla / wa.me.
+  payload           Json?
+  // Período de vigencia que origina un recordatorio (clave de dedup). @db.Date.
+  periodEnd         DateTime?      @map("period_end") @db.Date
+  // Offset (días antes del vencimiento) del recordatorio: permite 2 recordatorios
+  // por período (p. ej. 7 y 1) sin colisionar en el índice de dedup.
+  reminderOffset    Int?           @map("reminder_offset")
+  providerMessageId String?        @map("provider_message_id")
+  error             String?
+  sentAt            DateTime?      @map("sent_at")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client     Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  membership Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, membershipId, type, periodEnd, reminderOffset], map: "comm_reminder_dedup")
+  @@index([tenantId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, type, status])
+  @@index([tenantId, clientId])
+  @@map("communication_messages")
 }

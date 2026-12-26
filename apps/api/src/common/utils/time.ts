@@ -26,6 +26,27 @@ export function limaDayStartUtc(now: Date = new Date()): Date {
 }
 
 /**
+ * Instante UTC real del último milisegundo del día de Lima de `now` (23:59:59.999
+ * Lima). Es el límite superior inclusivo para acotar un rango por "día calendario
+ * de Lima" sobre columnas timestamp con `lte` (p. ej. el filtro de reportes),
+ * simétrico a `limaDayStartUtc`.
+ */
+export function limaDayEndUtc(now: Date = new Date()): Date {
+  return new Date(limaDayStartUtc(now).getTime() + 86_400_000 - 1);
+}
+
+/**
+ * Instante UTC real en que el reloj de Lima marca las 00:00 del primer día del mes
+ * de `now`. Útil para acotar "este mes" sobre columnas timestamp (p. ej. ingresos
+ * del mes en el dashboard).
+ */
+export function limaMonthStartUtc(now: Date = new Date()): Date {
+  const lima = new Date(now.getTime() - LIMA_OFFSET_MS);
+  const wallMonthStart = Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), 1);
+  return new Date(wallMonthStart + LIMA_OFFSET_MS);
+}
+
+/**
  * Serializa una columna de solo-fecha (`@db.Date`, que Prisma devuelve como
  * medianoche UTC) a string `YYYY-MM-DD`, sin conversión de zona. Es la forma
  * en que las *views* exponen fechas-calendario (nacimiento, vigencia) al frontend,
@@ -38,6 +59,20 @@ export function toYmd(date: Date): string {
 /** Variante de `toYmd` que propaga `null`/`undefined` (columnas de fecha opcionales). */
 export function toYmdOrNull(date: Date | null | undefined): string | null {
   return date == null ? null : toYmd(date);
+}
+
+/**
+ * Formatea un timestamp como `YYYY-MM-DD HH:mm` en hora de Lima (sin segundos).
+ * Para exportes/reportes donde se muestra un instante (apertura/cierre de caja),
+ * coherente con que todo el sistema razona en zona de Lima.
+ */
+export function toLimaMinute(date: Date): string {
+  const lima = new Date(date.getTime() - LIMA_OFFSET_MS);
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return (
+    `${lima.getUTCFullYear()}-${p(lima.getUTCMonth() + 1)}-${p(lima.getUTCDate())}` +
+    ` ${p(lima.getUTCHours())}:${p(lima.getUTCMinutes())}`
+  );
 }
 
 /** Hora del día (0–23) de un instante en la zona de Lima. */
