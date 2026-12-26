@@ -47,7 +47,7 @@ Objetivos de producto:
 3. Mensualidad por el producto.
 4. Servicios externos a cargo del proveedor del CRM, **sin riesgo de sobregiro**.
 
-> **Estado:** Fases 0 (fundación técnica), 1 (Clients + Memberships + Users) y 2 (Payments/Caja + Access/Asistencia) completas. Ver [Roadmap de fases](#roadmap-de-fases).
+> **Estado:** Fases 0 (fundación técnica), 1 (Clients + Memberships + Users), 2 (Payments/Caja + Access/Asistencia) y 3 (Communication/WhatsApp + Reports/Dashboard) completas. Ver [Roadmap de fases](#roadmap-de-fases).
 
 ---
 
@@ -349,12 +349,16 @@ El frontend replica los chequeos con guards `beforeLoad` (UX); **el servidor sie
   - Clientes: soft-delete (desactivar/reactivar, oculto por defecto) y conflicto de documento.
   - Membresías: pausa real (congelar/reanudar) que extiende el vencimiento.
   - Usuarios: anti-escalación de rol OWNER y revocación de sesión en reset/desactivación.
-  - Caja/pagos: cobro atómico (activa membresía + recibo), caja obligatoria, arqueo que cuadra, anulación que deja de contar y cierre idempotente.
+  - Caja/pagos: cobro atómico (activa membresía + recibo), caja obligatoria, arqueo que cuadra, anulación que deja de contar, cierre idempotente y confirmación de pago encolada (outbox) en la misma transacción.
   - Acceso/asistencia: validación de vigencia (vigente/gracia/vencido/sin membresía), check-in por QR y listas de seguimiento (morosos, riesgo de abandono).
+  - Comunicación (Fase 3): outbox de bienvenida, envío en modo log, recordatorios con dedup por período y settings sin exponer el token.
+  - Reportes (Fase 3): ingresos/retención/clientes/morosidad/asistencia/caja, normalización diaria de membresías (EXPIRED + auto-reanudación) y exportación Excel/CSV/PDF en base64.
+- **E2E (Playwright):** flujo feliz de UI (login → dashboard con KPIs); se amplía a flujos cross-module en Fase 6.
 
 ```powershell
 pnpm test                               # unit (API + Web)
 pnpm --filter @crm-gym/api test:int     # integración (necesita Postgres)
+pnpm test:e2e                           # E2E Playwright (necesita Postgres + seed)
 ```
 
 ---
@@ -365,11 +369,12 @@ GitHub Actions (`.github/workflows/ci.yml`), con jobs separados que comparten un
 
 - **Prettier** / **ESLint** / **Typecheck** / **Unit tests + build**: checks rápidos sin BD, en paralelo.
 - **Integration (RLS + auth)**: levanta Postgres, crea el rol `app_user`, migra (RLS + GRANTs) y corre los tests de integración. Depende de `typecheck` (fail-fast).
+- **E2E (Playwright)**: levanta Postgres, migra, siembra el seed demo y corre el flujo feliz de UI (login → dashboard). Depende de `typecheck`; sube el reporte como artefacto.
 - **Docker build**: construye las imágenes de API y web con caché de capas GHA (`type=gha`). Depende de lint/typecheck/unit.
 - **Security**: `dependency-review` en PRs (corta dependencias vulnerables) + `pnpm audit` informativo.
 - `concurrency` con `cancel-in-progress`: un push nuevo sobre la misma rama cancela la corrida anterior.
 
-La rama `main` está protegida: requiere PR y que todos los checks estén en verde (y la rama al día) antes del merge. E2E (Playwright) llega en Fase 3; el deploy a Railway (CD) en Fase 5.
+La rama `main` está protegida: requiere PR y que todos los checks estén en verde (y la rama al día) antes del merge. Los E2E cross-module se amplían en Fase 6; el deploy a Railway (CD) llega en Fase 5.
 
 ---
 
@@ -388,8 +393,8 @@ La rama `main` está protegida: requiere PR y que todos los checks estén en ver
 | 0    | Fundación técnica (auth, multi-tenancy, CI/CD, entorno) | ✅ Completa  |
 | 1    | Clients + Memberships + Users                           | ✅ Completa  |
 | 2    | Payments/Cash + Access/Attendance                       | ✅ Completa  |
-| 3    | Communication (WhatsApp) + Reports/Dashboard            | ⏳ Siguiente |
-| 4    | Módulos opcionales (Inventory, Billing, onboarding)     | —            |
+| 3    | Communication (WhatsApp) + Reports/Dashboard            | ✅ Completa  |
+| 4    | Módulos opcionales (Inventory, Billing, onboarding)     | ⏳ Siguiente |
 | 5    | Deploy + Production (Railway, backups, hardening)       | —            |
 | 6    | Refinamiento global + QA (E2E, performance, OWASP)      | —            |
 

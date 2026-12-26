@@ -325,11 +325,23 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, "Refinamientos post-Fas
 - **Normalización de estado de membresía (job 6:00 AM).** El job escribe `EXPIRED` pasada la gracia y **reanuda** automáticamente los congelamientos vencidos (reconcilia el `MembershipFreeze`), cerrando la deuda declarada en el cierre de Fase 1 (antes `EXPIRED`/reanudación eran solo derivados en lectura).
 - **Reportes financieros gateados.** Nueva acción `report:financial` (owner/admin) separada de `report:read`: recepción ve reportes operativos pero no los financieros (ingresos, caja), coherente con `docs/definicion-producto.md` §6. El dashboard omite los KPIs financieros cuando el rol no tiene el permiso.
 - **"Ventas de productos" oculto hasta Fase 4.** El KPI y el reporte de inventario dependen del módulo Inventory (Fase 4); el resto del dashboard queda completo.
-- **Exportación de reportes por base64 vía tRPC.** Las descargas (xlsx/csv/pdf) se devuelven como base64 en una query tRPC y el front dispara la descarga, manteniendo "API 100% tRPC" (sin superficie REST nueva).
+- **Exportación de reportes por base64 vía tRPC.** Las descargas (xlsx/csv/pdf) se devuelven como base64 en una mutación tRPC y el front dispara la descarga, manteniendo "API 100% tRPC" (sin superficie REST nueva).
 - **pg-boss in-process (una instancia).** Los cron corren dentro del contenedor API con conexión owner (crea su schema `pgboss` y opera cross-tenant; los handlers fijan el tenant con `runWithTenant`). Con múltiples réplicas el cron se dispararía por réplica: el lock/single-scheduler queda documentado para Fase 5 (hoy 1 instancia). Guard `JOBS_ENABLED` (false en test/CI) para no arrancar pg-boss en los tests.
 - **Primeros E2E (Playwright).** Arnés mínimo con un flujo feliz (login → dashboard con KPIs) y job `e2e` en CI (Postgres + migraciones + seed + navegador). Se amplía a flujos cross-module en Fase 6.
 
 Detalle técnico en `docs/arquitectura-tecnica.md` (§2, §10, §11, §13, §17).
+
+**Refinamientos de cierre (2026-12-25), sin deuda hacia Fase 4:**
+
+- **Rango de fechas de reportes en hora de Lima.** El filtro de rango pasó a recibir `YYYY-MM-DD` y resolverse a los límites del día calendario de **Lima** en el backend (antes el front mezclaba medianoche UTC con fin de día en la zona del navegador, desfasando los límites). Coherente end-to-end con el dashboard y el resto del sistema. Los timestamps de los exportes (apertura/cierre de caja) también se formatean en Lima.
+- **Export solo para owner/admin en la UI.** Recepción tiene `report:read` pero no `report:export`: el frontend ahora oculta los botones de descarga (antes se mostraban y fallaban con 403). Se corrigió la referencia obsoleta en la doc (`report:export` nunca fue de recepción).
+- **`communication:send` retirada.** Era una acción RBAC declarada sin ningún procedimiento que la exigiera (el contacto por `wa.me` lo abre el navegador). Se eliminó para no dejar configuración muerta.
+- **Cobertura de pruebas ampliada.** Tests unitarios de los helpers de fecha de Lima (límites de día) y de la matriz RBAC de Fase 3 (reportes/comunicación/settings por rol); integración del outbox de confirmación de pago (encolado en la misma transacción del cobro), de la exportación (base64 XLSX/CSV/PDF) y de los reportes de clientes/asistencia/morosidad/caja.
+
+**Pendiente de Fase 3 diferido a Fase 6 (rastreado):**
+
+- **Reportes avanzados comparativos por período** (`docs/definicion-producto.md` §167, **Imprescindible**): comparación período vs período anterior. Hoy existen la serie temporal (día/semana/mes) y la retención (inicio vs fin del rango), pero no el delta período-sobre-período. Debe quedar implementado antes del cierre de Fase 6 (que valida todas las funcionalidades Imprescindible). El resto del alcance de Reportes de Fase 3 está completo.
+- **E2E cross-module** (alta → cobro → WhatsApp → ingreso → reporte, etc.): el arnés de Fase 3 cubre el flujo feliz login → dashboard; los flujos cross-module son parte del alcance explícito de Fase 6.
 
 ---
 
