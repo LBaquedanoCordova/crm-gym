@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { Link, Outlet, useNavigate } from '@tanstack/react-router';
-import type { Action } from '@crm-gym/shared';
+import type { Action, OptionalModule } from '@crm-gym/shared';
 import {
   BarChart3,
   ClipboardList,
   CreditCard,
   Dumbbell,
   FileBarChart,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageCircle,
+  Package,
   ScanLine,
+  Settings,
   Users,
   UserCheck,
   UserCog,
@@ -32,6 +35,7 @@ import { cn } from '@/lib/utils';
 import { roleLabel } from '@crm-gym/shared';
 import { useCan } from '../auth/use-can';
 import { useLogout } from '../auth/use-auth';
+import { useActiveModules } from '../platform/use-active-modules';
 
 interface NavItem {
   to: string;
@@ -39,6 +43,8 @@ interface NavItem {
   icon: typeof LayoutDashboard;
   /** Acción RBAC requerida; si falta, visible para toda sesión. */
   action?: Action;
+  /** Módulo opcional requerido (Fase 4); si está desactivado, no aparece. */
+  module?: OptionalModule;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
@@ -48,6 +54,20 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: '/memberships', label: 'Membresías', icon: Dumbbell, action: 'membership:read' },
   { to: '/checkin', label: 'Ingreso', icon: ScanLine, action: 'access:checkin' },
   { to: '/cash', label: 'Caja', icon: Wallet, action: 'cash:read' },
+  {
+    to: '/inventory',
+    label: 'Inventario',
+    icon: Package,
+    action: 'product:read',
+    module: 'inventory',
+  },
+  {
+    to: '/billing',
+    label: 'Facturación',
+    icon: FileText,
+    action: 'billing:read',
+    module: 'billing',
+  },
   { to: '/follow-up', label: 'Seguimiento', icon: UserCheck, action: 'attendance:read' },
   { to: '/attendance', label: 'Estadísticas', icon: BarChart3, action: 'attendance:read' },
   {
@@ -59,6 +79,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { to: '/reports', label: 'Reportes', icon: FileBarChart, action: 'report:read' },
   { to: '/users', label: 'Usuarios', icon: UserCog, action: 'user:read' },
   { to: '/audit', label: 'Auditoría', icon: ClipboardList, action: 'audit:read' },
+  { to: '/settings', label: 'Configuración', icon: Settings, action: 'settings:update' },
 ];
 
 /** Layout de las pantallas autenticadas: sidebar navy + header, responsive. */
@@ -66,11 +87,14 @@ export function AppShell() {
   const navigate = useNavigate();
   const logout = useLogout();
   const can = useCan();
+  const { modules } = useActiveModules();
   const [mobileOpen, setMobileOpen] = useState(false);
   // El guard _authed garantiza sesión; whoami ya está en caché.
   const { data: user } = trpc.users.whoami.useQuery(undefined, { staleTime: Infinity });
 
-  const visibleItems = NAV_ITEMS.filter((item) => !item.action || can(item.action));
+  const visibleItems = NAV_ITEMS.filter(
+    (item) => (!item.action || can(item.action)) && (!item.module || modules[item.module]),
+  );
 
   const onLogout = () => {
     logout.mutate(undefined, { onSettled: () => void navigate({ to: '/login' }) });

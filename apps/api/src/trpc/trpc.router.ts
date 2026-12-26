@@ -11,6 +11,9 @@ import { AccessRouter } from '../access/access.router.js';
 import { CommunicationRouter } from '../communication/communication.router.js';
 import { ReportsRouter } from '../reports/reports.router.js';
 import { UsersRouter } from '../users/users.router.js';
+import { InventoryRouter } from '../inventory/inventory.router.js';
+import { BillingRouter } from '../billing/billing.router.js';
+import { PlatformRouter } from '../platform/platform.router.js';
 
 @Injectable()
 export class TrpcRouter {
@@ -26,6 +29,9 @@ export class TrpcRouter {
     private readonly communicationRouter: CommunicationRouter,
     private readonly reportsRouter: ReportsRouter,
     private readonly auditRouter: AuditRouter,
+    private readonly inventoryRouter: InventoryRouter,
+    private readonly billingRouter: BillingRouter,
+    private readonly platformRouter: PlatformRouter,
   ) {}
 
   createAppRouter() {
@@ -41,6 +47,9 @@ export class TrpcRouter {
       communication: this.communicationRouter.build(),
       reports: this.reportsRouter.build(),
       audit: this.auditRouter.build(),
+      inventory: this.inventoryRouter.build(),
+      billing: this.billingRouter.build(),
+      platform: this.platformRouter.build(),
     });
   }
 }

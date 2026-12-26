@@ -7,7 +7,7 @@
     "node_modules",
     "dist",
     "test",
-    "prisma/seed.ts",
+    "prisma/**/*.ts",
     "**/*.spec.ts",
     "**/*.integration-spec.ts"
   ]

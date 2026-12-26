@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BillingModule } from '../billing/billing.module.js';
 import { CommunicationModule } from '../communication/communication.module.js';
 import { MembershipsModule } from '../memberships/memberships.module.js';
 import { CashService } from './cash.service.js';
@@ -12,7 +13,7 @@ import { PaymentsRouter } from './payments.router.js';
  * el registro del pago en una sola transacción.
  */
 @Module({
-  imports: [MembershipsModule, CommunicationModule],
+  imports: [MembershipsModule, CommunicationModule, BillingModule],
   providers: [CashService, CashRouter, PaymentsService, PaymentsRouter],
   exports: [CashService, CashRouter, PaymentsService, PaymentsRouter],
 })

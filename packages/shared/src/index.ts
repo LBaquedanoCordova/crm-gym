@@ -24,6 +24,9 @@ export * from './domain/payments.js';
 export * from './domain/access.js';
 export * from './domain/communication.js';
 export * from './domain/reports.js';
+export * from './domain/modules.js';
+export * from './domain/inventory.js';
+export * from './domain/billing.js';
 
 // Autorización (matriz RBAC compartida back/front)
 export * from './authz/permissions.js';
@@ -43,3 +46,9 @@ export * from './access/access.schema.js';
 // Contratos por módulo (Fase 3)
 export * from './communication/communication.schema.js';
 export * from './reports/report.schema.js';
+
+// Contratos por módulo (Fase 4)
+export * from './inventory/product.schema.js';
+export * from './inventory/sale.schema.js';
+export * from './billing/billing.schema.js';
+export * from './platform/modules.schema.js';

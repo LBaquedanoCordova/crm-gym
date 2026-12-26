@@ -6,16 +6,17 @@ import {
   AttendanceMethod,
   CashSessionStatus,
   DocumentType,
-  MembershipPlanKind,
+  InvoiceStatus,
   MessageChannel,
   MessageStatus,
   MessageType,
+  PaymentKind,
   PaymentMethod,
   PaymentStatus,
-  PlanDurationUnit,
   PrismaClient,
   UserRole,
 } from '../src/prisma/client.js';
+import { createTenantBaseData, DEFAULT_PLANS } from './tenant-factory.js';
 
 // El seed usa la conexión owner (BYPASSRLS) para crear datos sin restricción de RLS.
 const connectionString = process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL;
@@ -38,13 +39,19 @@ function assertSafeToSeed(): void {
   }
 }
 
-const DEMO_USERS: ReadonlyArray<{
+const DEMO_OWNER = {
+  email: 'owner@demo.com',
+  firstName: 'Olivia',
+  lastName: 'Owner',
+} as const;
+
+/** Usuarios adicionales (el owner lo crea `createTenantBaseData`). */
+const DEMO_EXTRA_USERS: ReadonlyArray<{
   email: string;
   firstName: string;
   lastName: string;
   role: UserRole;
 }> = [
-  { email: 'owner@demo.com', firstName: 'Olivia', lastName: 'Owner', role: UserRole.OWNER },
   { email: 'admin@demo.com', firstName: 'Andrés', lastName: 'Admin', role: UserRole.ADMIN },
   {
     email: 'recepcion@demo.com',
@@ -54,48 +61,17 @@ const DEMO_USERS: ReadonlyArray<{
   },
 ];
 
-const DEMO_PLANS: ReadonlyArray<{
+/** Productos de muestra (Fase 4). Uno arranca con stock bajo para ver la alerta. */
+const DEMO_PRODUCTS: ReadonlyArray<{
   name: string;
-  kind: MembershipPlanKind;
-  durationUnit: PlanDurationUnit;
-  durationValue: number;
   price: number;
+  stock: number;
+  lowStockThreshold: number;
 }> = [
-  {
-    name: 'Pase diario',
-    kind: MembershipPlanKind.DAILY_PASS,
-    durationUnit: PlanDurationUnit.DAY,
-    durationValue: 1,
-    price: 15,
-  },
-  {
-    name: 'Mensual',
-    kind: MembershipPlanKind.TIME_BASED,
-    durationUnit: PlanDurationUnit.MONTH,
-    durationValue: 1,
-    price: 100,
-  },
-  {
-    name: 'Trimestral',
-    kind: MembershipPlanKind.TIME_BASED,
-    durationUnit: PlanDurationUnit.MONTH,
-    durationValue: 3,
-    price: 270,
-  },
-  {
-    name: 'Semestral',
-    kind: MembershipPlanKind.TIME_BASED,
-    durationUnit: PlanDurationUnit.MONTH,
-    durationValue: 6,
-    price: 480,
-  },
-  {
-    name: 'Anual',
-    kind: MembershipPlanKind.TIME_BASED,
-    durationUnit: PlanDurationUnit.MONTH,
-    durationValue: 12,
-    price: 850,
-  },
+  { name: 'Botella de agua 500ml', price: 3, stock: 48, lowStockThreshold: 10 },
+  { name: 'Proteína (scoop)', price: 8, stock: 30, lowStockThreshold: 5 },
+  { name: 'Toalla de gimnasio', price: 25, stock: 4, lowStockThreshold: 5 },
+  { name: 'Guantes de entrenamiento', price: 35, stock: 12, lowStockThreshold: 3 },
 ];
 
 const DEMO_CLIENTS: ReadonlyArray<{
@@ -362,6 +338,105 @@ async function seedCommunication(
   });
 }
 
+/**
+ * Datos demo del módulo Inventory (Fase 4): catálogo de productos (uno con stock
+ * bajo), una venta de ejemplo en el turno abierto (Payment kind=PRODUCT + ítems, con
+ * descuento de stock) y su boleta emitida en modo log (para poblar la pantalla de
+ * boletas). Idempotente: no hace nada si el tenant ya tiene productos.
+ */
+async function seedInventory(
+  tenantId: string,
+  ownerUserId: string,
+  clients: ReadonlyArray<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    documentType: DocumentType;
+    documentNumber: string;
+  }>,
+): Promise<void> {
+  const existing = await prisma.product.findFirst({ where: { tenantId } });
+  if (existing) return;
+
+  const products = [];
+  for (const product of DEMO_PRODUCTS) {
+    products.push(await prisma.product.create({ data: { tenantId, ...product } }));
+  }
+
+  const openSession = await prisma.cashRegisterSession.findFirst({
+    where: { tenantId, status: CashSessionStatus.OPEN },
+  });
+  if (!openSession) return;
+
+  const water = products[0];
+  const quantity = 2;
+  const total = Number(water.price) * quantity;
+  const agg = await prisma.payment.aggregate({
+    _max: { receiptNumber: true },
+    where: { tenantId },
+  });
+  const receiptNumber = (agg._max.receiptNumber ?? 0) + 1;
+  const buyer = clients[0];
+
+  const payment = await prisma.payment.create({
+    data: {
+      tenantId,
+      cashSessionId: openSession.id,
+      clientId: buyer.id,
+      amount: total,
+      method: PaymentMethod.CASH,
+      status: PaymentStatus.COMPLETED,
+      kind: PaymentKind.PRODUCT,
+      receiptNumber,
+      collectedById: ownerUserId || null,
+      createdAt: utcAt(today, 0, 13),
+      productSale: {
+        create: {
+          tenantId,
+          items: {
+            create: [
+              {
+                tenantId,
+                productId: water.id,
+                productName: water.name,
+                quantity,
+                unitPrice: water.price,
+                lineTotal: total,
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  await prisma.product.update({
+    where: { id: water.id },
+    data: { stock: { decrement: quantity } },
+  });
+
+  // Boleta emitida en modo log (sin OSE real): puebla la pantalla de boletas.
+  await prisma.invoice.create({
+    data: {
+      tenantId,
+      paymentId: payment.id,
+      status: InvoiceStatus.ISSUED,
+      series: 'B001',
+      number: 1,
+      clientDocumentType: buyer.documentType,
+      clientDocument: buyer.documentNumber,
+      clientName: `${buyer.firstName} ${buyer.lastName}`,
+      total,
+      providerInvoiceId: 'log:seed-sale',
+      cdr: { status: 'ACCEPTED', simulated: true },
+      issuedAt: utcAt(today, 0, 13),
+    },
+  });
+  await prisma.tenantSettings.update({
+    where: { tenantId },
+    data: { billingNextNumber: 2 },
+  });
+}
+
 async function main(): Promise<void> {
   assertSafeToSeed();
 
@@ -380,43 +455,26 @@ async function main(): Promise<void> {
     return;
   }
 
-  const tenant = await prisma.tenant.create({
-    data: { name: 'Gimnasio Demo', slug: DEMO_SLUG },
+  // Base del negocio (tenant + settings + owner + planes). El seed demo arranca con
+  // Inventory y Billing ACTIVOS (Fase 4) para ver las pantallas de inmediato; el OSE
+  // corre en modo log (sin credenciales reales, que llegan en Fase 5).
+  const { tenantId, ownerUserId } = await createTenantBaseData(prisma, {
+    slug: DEMO_SLUG,
+    name: 'Gimnasio Demo',
+    owner: { ...DEMO_OWNER, password: DEMO_PASSWORD },
+    modules: { inventory: true, billing: true },
+    billing: { ruc: '20123456789', legalName: 'Gimnasio Demo SAC', series: 'B001' },
   });
+  const tenant = { id: tenantId };
 
-  // Settings de mensajería (Fase 3): WhatsApp deshabilitado → modo log local (sin
-  // credenciales reales, que llegan en Fase 5); recordatorios en D-7 y D-1.
-  await prisma.tenantSettings.create({
-    data: {
-      tenantId: tenant.id,
-      whatsappEnabled: false,
-      reminderEnabled: true,
-      reminderOffsetsDays: [7, 1],
-      welcomeEnabled: true,
-      paymentConfirmationEnabled: true,
-    },
-  });
-
+  // Usuarios adicionales (admin, recepción) con la misma contraseña demo.
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
-
-  let ownerUserId = '';
-  for (const user of DEMO_USERS) {
-    const created = await prisma.user.upsert({
-      where: { tenantId_email: { tenantId: tenant.id, email: user.email } },
-      update: {},
-      create: { tenantId: tenant.id, passwordHash, ...user },
-    });
-    if (user.role === UserRole.OWNER) ownerUserId = created.id;
-  }
-
-  // Planes configurables del negocio.
-  for (const plan of DEMO_PLANS) {
-    await prisma.membershipPlan.upsert({
-      where: { tenantId_name: { tenantId: tenant.id, name: plan.name } },
-      update: {},
-      create: { tenantId: tenant.id, ...plan },
+  for (const user of DEMO_EXTRA_USERS) {
+    await prisma.user.create({
+      data: { tenantId: tenant.id, passwordHash, ...user },
     });
   }
+
   const monthly = await prisma.membershipPlan.findFirstOrThrow({
     where: { tenantId: tenant.id, name: 'Mensual' },
   });
@@ -493,16 +551,23 @@ async function main(): Promise<void> {
 
   await seedCommunication(tenant.id, clients, membershipByClient);
 
+  await seedInventory(tenant.id, ownerUserId, clients);
+
+  const allUsers = [
+    { email: DEMO_OWNER.email, role: UserRole.OWNER },
+    ...DEMO_EXTRA_USERS.map((u) => ({ email: u.email, role: u.role })),
+  ];
   console.log(
     [
       'Seed completado.',
       `  Tenant (slug): ${DEMO_SLUG}`,
-      `  Usuarios: ${DEMO_USERS.map((u) => `${u.email} (${u.role})`).join(', ')}`,
-      `  Planes: ${DEMO_PLANS.map((p) => p.name).join(', ')}`,
+      `  Usuarios: ${allUsers.map((u) => `${u.email} (${u.role})`).join(', ')}`,
+      `  Planes: ${DEFAULT_PLANS.map((p) => p.name).join(', ')}`,
       `  Clientes: ${DEMO_CLIENTS.length} (con 3 membresías: vigente, por vencer, vencida)`,
       '  Caja: 1 turno cerrado (historial) + 1 turno abierto con 3 cobros y 1 egreso',
       '  Asistencias: cliente constante + 1 cliente en riesgo de abandono',
       '  Comunicación: settings (WhatsApp en modo log) + 4 mensajes de muestra',
+      `  Inventory + Billing activos: ${DEMO_PRODUCTS.length} productos + 1 venta con boleta (modo log)`,
       `  Contraseña (solo dev): ${DEMO_PASSWORD}`,
     ].join('\n'),
   );

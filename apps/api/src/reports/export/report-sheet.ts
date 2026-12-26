@@ -6,6 +6,7 @@ import type {
   ClientsReportView,
   ComparativeReportView,
   DelinquencyReportView,
+  InventoryReportView,
   RetentionReportView,
   RevenueReportView,
 } from '../reports.view.js';
@@ -57,6 +58,8 @@ export function toSheet(type: ReportType, data: unknown, range: { from: Date; to
       return cashSheet(title, data as CashReportView);
     case 'COMPARATIVE':
       return comparativeSheet(title, data as ComparativeReportView);
+    case 'INVENTORY':
+      return inventorySheet(title, data as InventoryReportView);
   }
 }
 
@@ -71,6 +74,8 @@ function revenueSheet(title: string, data: RevenueReportView): Sheet {
     rows: data.series.map((p) => ({ period: p.period, total: p.total })),
     summary: [
       { label: 'Total', value: data.total },
+      { label: 'Membresías', value: data.byKind.membership },
+      { label: 'Productos', value: data.byKind.product },
       ...methods.map(([method, value]) => ({ label: method, value })),
     ],
   };
@@ -162,6 +167,35 @@ function comparativeSheet(title: string, data: ComparativeReportView): Sheet {
     })),
     summary: [
       { label: 'Período anterior', value: `${ymd(data.previousFrom)} a ${ymd(data.previousTo)}` },
+    ],
+  };
+}
+
+function inventorySheet(title: string, data: InventoryReportView): Sheet {
+  return {
+    title,
+    columns: [
+      { header: 'Producto', key: 'name' },
+      { header: 'Stock', key: 'stock' },
+      { header: 'Umbral', key: 'threshold' },
+      { header: 'Stock bajo', key: 'lowStock' },
+      { header: 'Vendidos (rango)', key: 'sold' },
+      { header: 'Ingresos (S/)', key: 'revenue' },
+    ],
+    rows: data.stock.map((s) => {
+      const top = data.topProducts.find((t) => t.productId === s.productId);
+      return {
+        name: s.name,
+        stock: s.stock,
+        threshold: s.lowStockThreshold,
+        lowStock: s.lowStock ? 'Sí' : 'No',
+        sold: top?.quantitySold ?? 0,
+        revenue: top?.revenue == null ? '' : top.revenue,
+      };
+    }),
+    summary: [
+      { label: 'Productos activos', value: data.totalProducts },
+      { label: 'Con stock bajo', value: data.lowStockCount },
     ],
   };
 }

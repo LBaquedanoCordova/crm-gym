@@ -36,6 +36,13 @@ export const envSchema = z.object({
   // log/disabled (el alta real de la cuenta y plantillas aprobadas es Fase 5).
   WHATSAPP_API_BASE_URL: z.string().min(1).default('https://graph.facebook.com/v21.0'),
 
+  // ---- Facturación electrónica / OSE (Fase 4) ----
+  // Base de la API REST del OSE (operador de servicios electrónicos SUNAT). Las
+  // credenciales (token) son por negocio y viven cifradas en TenantSettings; sin
+  // token el proveedor corre en modo log/mock (el alta real del OSE es Fase 5). Un
+  // negocio puede sobreescribir esta base con su propia URL de OSE en sus settings.
+  OSE_API_BASE_URL: z.string().min(1).default('https://ose.example.test/api/v1'),
+
   // ---- Cifrado de secretos por tenant (Fase 3) ----
   // Clave AES-256-GCM en base64 (32 bytes) para cifrar at-rest secretos por negocio
   // (hoy el access_token de WhatsApp en TenantSettings). Opcional en runtime, pero

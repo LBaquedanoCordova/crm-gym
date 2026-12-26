@@ -34,6 +34,20 @@ export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   VOIDED: 'Anulado',
 };
 
+// --- Origen del cobro -----------------------------------------------------
+/**
+ * Discrimina el origen de un pago (Fase 4): una membresía (default, Fase 2) o la
+ * venta de productos (módulo Inventory). En sincronía con el enum `PaymentKind` de
+ * Prisma. Permite separar ingresos de membresías vs. productos en reportes.
+ */
+export const PAYMENT_KINDS = ['MEMBERSHIP', 'PRODUCT'] as const;
+export type PaymentKind = (typeof PAYMENT_KINDS)[number];
+
+export const PAYMENT_KIND_LABELS: Record<PaymentKind, string> = {
+  MEMBERSHIP: 'Membresía',
+  PRODUCT: 'Producto',
+};
+
 // --- Estado del turno de caja ---------------------------------------------
 export const CASH_SESSION_STATUSES = ['OPEN', 'CLOSED'] as const;
 export type CashSessionStatus = (typeof CASH_SESSION_STATUSES)[number];

@@ -278,7 +278,7 @@ describe('Reports y normalización (integración)', () => {
   it('export: genera XLSX/CSV/PDF en base64 con filename y mime coherentes', async () => {
     for (const format of ['XLSX', 'CSV', 'PDF'] as const) {
       const file = await runWithTenant(tenantId, () =>
-        reports.export(tenantId, { type: 'REVENUE', format, groupBy: 'DAY' }),
+        reports.export(tenantId, { type: 'REVENUE', format, groupBy: 'DAY' }, true),
       );
       expect(Buffer.from(file.base64, 'base64').length).toBeGreaterThan(0);
       expect(file.filename).toContain('revenue');
@@ -309,7 +309,7 @@ describe('Reports y normalización (integración)', () => {
 
   it('comparative: exportable a XLSX/CSV/PDF en base64', async () => {
     const file = await runWithTenant(tenantId, () =>
-      reports.export(tenantId, { type: 'COMPARATIVE', format: 'XLSX' }),
+      reports.export(tenantId, { type: 'COMPARATIVE', format: 'XLSX' }, true),
     );
     expect(Buffer.from(file.base64, 'base64').length).toBeGreaterThan(0);
     expect(file.filename).toContain('comparative');

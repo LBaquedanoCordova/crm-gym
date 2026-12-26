@@ -95,4 +95,32 @@ describe('Matriz RBAC (can)', () => {
     expect(can(UserRole.ADMIN, 'settings:update')).toBe(false);
     expect(can(UserRole.RECEPTIONIST, 'settings:update')).toBe(false);
   });
+
+  it('Inventario (Fase 4): los tres ven y venden; owner/admin gestionan; solo owner elimina', () => {
+    // Ver catálogo y vender en caja: los tres roles (recepción cobra productos).
+    for (const role of [UserRole.OWNER, UserRole.ADMIN, UserRole.RECEPTIONIST]) {
+      expect(can(role, 'product:read')).toBe(true);
+      expect(can(role, 'product:sell')).toBe(true);
+    }
+    // Gestión del catálogo (crear/editar): owner y admin, no recepción.
+    for (const action of ['product:create', 'product:update'] as const) {
+      expect(can(UserRole.OWNER, action)).toBe(true);
+      expect(can(UserRole.ADMIN, action)).toBe(true);
+      expect(can(UserRole.RECEPTIONIST, action)).toBe(false);
+    }
+    // Eliminar (desactivar) producto: solo owner (eliminar datos = sensible).
+    expect(can(UserRole.OWNER, 'product:delete')).toBe(true);
+    expect(can(UserRole.ADMIN, 'product:delete')).toBe(false);
+    expect(can(UserRole.RECEPTIONIST, 'product:delete')).toBe(false);
+  });
+
+  it('Facturación (Fase 4): owner/admin ven boletas; recepción no; config solo owner', () => {
+    // Ver boletas emitidas y reintentar fallidas: owner y admin.
+    expect(can(UserRole.OWNER, 'billing:read')).toBe(true);
+    expect(can(UserRole.ADMIN, 'billing:read')).toBe(true);
+    expect(can(UserRole.RECEPTIONIST, 'billing:read')).toBe(false);
+    // La config del OSE y la activación de módulos reutilizan settings:update (owner).
+    expect(can(UserRole.OWNER, 'settings:update')).toBe(true);
+    expect(can(UserRole.ADMIN, 'settings:update')).toBe(false);
+  });
 });

@@ -17,6 +17,7 @@ export const REPORT_TYPES = [
   'RETENTION',
   'CASH',
   'COMPARATIVE',
+  'INVENTORY',
 ] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
@@ -28,6 +29,15 @@ export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   RETENTION: 'Retención',
   CASH: 'Caja',
   COMPARATIVE: 'Comparativo',
+  INVENTORY: 'Inventario',
+};
+
+/**
+ * Reportes que dependen de un módulo opcional: solo tienen sentido si ese módulo
+ * está activo para el negocio (el frontend oculta su pestaña si no lo está).
+ */
+export const MODULE_REPORT_TYPES: Partial<Record<ReportType, 'inventory' | 'billing'>> = {
+  INVENTORY: 'inventory',
 };
 
 /**

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Action } from '@crm-gym/shared';
+import type { OptionalModule } from '@crm-gym/shared';
 import {
   AlertTriangle,
   BarChart3,
@@ -9,7 +10,9 @@ import {
   CreditCard,
   Dumbbell,
   MessageCircle,
+  Package,
   ScanLine,
+  ShoppingBag,
   TrendingUp,
   UserCheck,
   UserCog,
@@ -21,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { formatCurrency } from '@/lib/format';
 import { trpc } from '@/lib/trpc';
 import { useCan } from '@/features/auth/use-can';
+import { useActiveModules } from '@/features/platform/use-active-modules';
 
 interface QuickLink {
   to: string;
@@ -28,6 +32,7 @@ interface QuickLink {
   description: string;
   icon: typeof Users;
   action?: Action;
+  module?: OptionalModule;
 }
 
 const QUICK_LINKS: readonly QuickLink[] = [
@@ -58,6 +63,14 @@ const QUICK_LINKS: readonly QuickLink[] = [
     description: 'Abre turno, cobra y cierra.',
     icon: Wallet,
     action: 'cash:read',
+  },
+  {
+    to: '/inventory',
+    label: 'Inventario',
+    description: 'Productos, stock y ventas en caja.',
+    icon: Package,
+    action: 'product:read',
+    module: 'inventory',
   },
   {
     to: '/communication',
@@ -105,10 +118,13 @@ const QUICK_LINKS: readonly QuickLink[] = [
 
 export function HomePage() {
   const can = useCan();
+  const { modules } = useActiveModules();
   const { data: user } = trpc.users.whoami.useQuery(undefined, { staleTime: Infinity });
   const { data: dashboard, isLoading } = trpc.reports.dashboard.useQuery();
 
-  const links = QUICK_LINKS.filter((link) => !link.action || can(link.action));
+  const links = QUICK_LINKS.filter(
+    (link) => (!link.action || can(link.action)) && (!link.module || modules[link.module]),
+  );
   const occupancy = (dashboard?.occupancyByHour ?? []).map((row) => ({
     label: `${String(row.hour).padStart(2, '0')}h`,
     count: row.count,
@@ -141,6 +157,13 @@ export function HomePage() {
               label="Ingresos del mes"
               value={formatCurrency(dashboard.revenueMonth)}
               icon={Wallet}
+            />
+          )}
+          {dashboard.productRevenueToday !== null && (
+            <KpiTile
+              label="Ventas de productos (hoy)"
+              value={formatCurrency(dashboard.productRevenueToday)}
+              icon={ShoppingBag}
             />
           )}
           <KpiTile label="Clientes activos" value={String(dashboard.activeClients)} icon={Users} />

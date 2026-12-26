@@ -20,17 +20,30 @@ export interface DashboardView {
   upcomingExpirations: number;
   overdueCount: number;
   cashOpen: boolean;
+  /**
+   * Ingresos por venta de productos de hoy (Fase 4). `null` si el módulo Inventory
+   * no está activo o quien consulta no ve montos financieros.
+   */
+  productRevenueToday: number | null;
   /** Ocupación de hoy por hora (asistencias efectivas). */
   occupancyByHour: { hour: number; count: number }[];
 }
 
-/** Reporte de ingresos: total, desglose por método y serie temporal. */
+/** Desglose de ingresos por origen del cobro (membresías vs. productos, Fase 4). */
+export interface RevenueByKind {
+  membership: number;
+  product: number;
+}
+
+/** Reporte de ingresos: total, desglose por método/origen y serie temporal. */
 export interface RevenueReportView {
   from: Date;
   to: Date;
   groupBy: ReportGroupBy;
   total: number;
   byMethod: RevenueByMethod;
+  /** Desglose membresías vs. productos (Fase 4). */
+  byKind: RevenueByKind;
   series: RevenueSeriesPoint[];
 }
 
@@ -124,6 +137,37 @@ export interface ComparativeReportView {
   previousFrom: Date;
   previousTo: Date;
   metrics: ComparativeMetric[];
+}
+
+/** Fila de existencias del reporte de inventario (Fase 4). */
+export interface InventoryStockRow {
+  productId: string;
+  name: string;
+  stock: number;
+  lowStockThreshold: number;
+  lowStock: boolean;
+}
+
+/** Fila de "más vendidos" del reporte de inventario. `revenue` es null sin acceso financiero. */
+export interface InventoryTopProductRow {
+  productId: string;
+  name: string;
+  quantitySold: number;
+  revenue: number | null;
+}
+
+/**
+ * Reporte de inventario (Fase 4, módulo Inventory): niveles de stock con alerta de
+ * stock bajo y productos más vendidos en el rango. La columna de ingresos por
+ * producto es financiera (`report:financial`); sin ese permiso llega como `null`.
+ */
+export interface InventoryReportView {
+  from: Date;
+  to: Date;
+  totalProducts: number;
+  lowStockCount: number;
+  stock: InventoryStockRow[];
+  topProducts: InventoryTopProductRow[];
 }
 
 /** Resultado de una exportación: archivo en base64 (entrega por tRPC). */

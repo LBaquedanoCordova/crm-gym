@@ -80,6 +80,22 @@ enum PaymentStatus {
   VOIDED
 }
 
+/// Origen de un pago (Fase 4): cobro de membresía o venta de producto (inventario).
+/// Discriminador para separar ingresos membresías vs. productos en reportes.
+enum PaymentKind {
+  MEMBERSHIP
+  PRODUCT
+}
+
+/// Estado de la boleta electrónica (Fase 4), outbox/bitácora: pendiente de emitir,
+/// emitida (aceptada por el OSE), fallida (reintentable) o anulada.
+enum InvoiceStatus {
+  PENDING
+  ISSUED
+  FAILED
+  VOIDED
+}
+
 /// Estado del turno de caja: abierto (en curso) o cerrado (arqueado).
 enum CashSessionStatus {
   OPEN
@@ -143,6 +159,10 @@ model Tenant {
   attendances       Attendance[]
   settings          TenantSettings?
   messages          CommunicationMessage[]
+  products          Product[]
+  productSales      ProductSale[]
+  productSaleItems  ProductSaleItem[]
+  invoices          Invoice[]
 
   @@map("tenants")
 }
@@ -391,6 +411,8 @@ model Payment {
   amount        Decimal       @db.Decimal(10, 2)
   method        PaymentMethod
   status        PaymentStatus @default(COMPLETED)
+  // Origen del cobro: membresía (default, Fase 2) o venta de producto (Fase 4).
+  kind          PaymentKind   @default(MEMBERSHIP)
   // Correlativo del recibo interno, único por tenant (ver índice).
   receiptNumber Int           @map("receipt_number")
   // Período de vigencia que este cobro activó/extendió (inclusive, @db.Date). El
@@ -419,6 +441,8 @@ model Payment {
   plan        MembershipPlan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
   collectedBy User?               @relation("PaymentCollectedBy", fields: [collectedById], references: [id], onDelete: SetNull)
   voidedBy    User?               @relation("PaymentVoidedBy", fields: [voidedById], references: [id], onDelete: SetNull)
+  productSale ProductSale?
+  invoice     Invoice?
 
   @@unique([tenantId, receiptNumber])
   @@unique([tenantId, idempotencyKey])
@@ -494,6 +518,24 @@ model TenantSettings {
   reminderOffsetsDays        Int[]    @default([7, 1]) @map("reminder_offsets_days")
   welcomeEnabled             Boolean  @default(true) @map("welcome_enabled")
   paymentConfirmationEnabled Boolean  @default(true) @map("payment_confirmation_enabled")
+  // --- Activación de módulos opcionales (Fase 4) ---
+  // Un módulo desactivado no aparece en la UI del gym y sus endpoints fallan
+  // PRECONDITION_FAILED (guard de módulo), aunque el RBAC del rol lo permita.
+  inventoryEnabled           Boolean  @default(false) @map("inventory_enabled")
+  billingEnabled             Boolean  @default(false) @map("billing_enabled")
+  // --- Configuración de facturación electrónica (Fase 4) ---
+  // Datos del emisor y del OSE por negocio. `billingOseToken` se guarda CIFRADO
+  // at-rest (AES-256-GCM, SecretCipherService) y NUNCA se expone por la API, igual
+  // que el access_token de WhatsApp. El alta real del OSE (credenciales de
+  // producción) es Fase 5; en Fase 4 el provider corre en modo log/mock.
+  billingRuc                 String?  @map("billing_ruc")
+  billingLegalName           String?  @map("billing_legal_name")
+  billingSeries              String   @default("B001") @map("billing_series")
+  billingOseBaseUrl          String?  @map("billing_ose_base_url")
+  billingOseToken            String?  @map("billing_ose_token")
+  // Correlativo del número de boleta por tenant (serie `billingSeries`). Se asigna
+  // al EMITIR con éxito (no al encolar) para no dejar huecos en la correlatividad SUNAT.
+  billingNextNumber          Int      @default(1) @map("billing_next_number")
   createdAt                  DateTime @default(now()) @map("created_at")
   updatedAt                  DateTime @updatedAt @map("updated_at")
 
@@ -542,4 +584,106 @@ model CommunicationMessage {
   @@index([tenantId, type, status])
   @@index([tenantId, clientId])
   @@map("communication_messages")
+}
+
+/// Producto del catálogo de inventario (Fase 4, módulo opcional activable). Precio
+/// en soles (S/). `stock` son las existencias actuales; `lowStockThreshold` dispara
+/// la alerta de stock bajo. Eliminar se hace por soft-delete (`isActive=false`) para
+/// preservar el historial de ventas (onDelete Restrict en los ítems). Tenant-scoped (RLS).
+model Product {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  name              String
+  price             Decimal  @db.Decimal(10, 2)
+  stock             Int      @default(0)
+  lowStockThreshold Int      @default(0) @map("low_stock_threshold")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  items  ProductSaleItem[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([tenantId, isActive])
+  @@map("products")
+}
+
+/// Venta de productos (Fase 4): contenedor de los ítems vendidos en un único cobro.
+/// El dinero, el arqueo, el recibo correlativo y la anulación los lleva el `Payment`
+/// asociado (kind=PRODUCT), reutilizando toda la caja de Fase 2. 1:1 con el pago.
+/// Tenant-scoped (RLS).
+model ProductSale {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  paymentId String   @unique @map("payment_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payment Payment           @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  items   ProductSaleItem[]
+
+  @@index([tenantId])
+  @@map("product_sales")
+}
+
+/// Línea de una venta de productos (Fase 4). Guarda un snapshot del nombre y del
+/// precio unitario al momento de la venta (el producto puede cambiar o desactivarse
+/// después). `lineTotal = unitPrice * quantity`. Tenant-scoped (RLS).
+model ProductSaleItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  tenantId    String  @map("tenant_id") @db.Uuid
+  saleId      String  @map("sale_id") @db.Uuid
+  productId   String  @map("product_id") @db.Uuid
+  productName String  @map("product_name")
+  quantity    Int
+  unitPrice   Decimal @map("unit_price") @db.Decimal(10, 2)
+  lineTotal   Decimal @map("line_total") @db.Decimal(10, 2)
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sale    ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@index([tenantId, saleId])
+  @@index([tenantId, productId])
+  @@map("product_sale_items")
+}
+
+/// Boleta electrónica SUNAT (Fase 4, módulo Billing opcional). Patrón outbox: se
+/// crea PENDING en la misma transacción del cobro/venta y un worker de pg-boss la
+/// emite vía el `InvoiceProvider` (OSE) con reintentos; un fallo del OSE nunca
+/// tumba la caja. `series`/`number` se asignan al emitir con éxito (correlatividad
+/// SUNAT sin huecos). El recibo interno no tributario sigue disponible siempre.
+/// 1:1 con el pago. Tenant-scoped (RLS).
+model Invoice {
+  id                 String        @id @default(uuid()) @db.Uuid
+  tenantId           String        @map("tenant_id") @db.Uuid
+  paymentId          String        @unique @map("payment_id") @db.Uuid
+  status             InvoiceStatus @default(PENDING)
+  series             String?
+  number             Int?
+  // Snapshot del documento del cliente (una boleta requiere DNI/CE/Pasaporte).
+  clientDocumentType DocumentType? @map("client_document_type")
+  clientDocument     String?       @map("client_document")
+  clientName         String?       @map("client_name")
+  total              Decimal       @db.Decimal(10, 2)
+  // Id de la boleta en el proveedor OSE (idempotencia anti-doble-emisión) y CDR
+  // (constancia de recepción de SUNAT) devuelto por el OSE.
+  providerInvoiceId  String?       @map("provider_invoice_id")
+  cdr                Json?
+  error              String?
+  issuedAt           DateTime?     @map("issued_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, series, number])
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@map("invoices")
 }

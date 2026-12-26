@@ -6,9 +6,11 @@ import {
   Outlet,
   redirect,
 } from '@tanstack/react-router';
-import { can, type Action } from '@crm-gym/shared';
+import { getQueryKey } from '@trpc/react-query';
+import { can, type Action, type ActiveModules, type OptionalModule } from '@crm-gym/shared';
 import type { RouterContext } from '@/features/auth/auth-types';
 import { queryClient } from '@/lib/query-client';
+import { trpc } from '@/lib/trpc';
 import { readAuthState } from '@/features/auth/use-auth';
 import { LoginPage } from '@/features/auth/login-page';
 import { AppShell } from '@/features/shell/app-shell';
@@ -25,6 +27,9 @@ import { AttendanceStatsPage } from '@/features/access/attendance-stats';
 import { FollowUpPage } from '@/features/follow-up/follow-up-page';
 import { ReportsPage } from '@/features/reports/reports-page';
 import { CommunicationPage } from '@/features/communication/communication-page';
+import { InventoryPage } from '@/features/inventory/inventory-page';
+import { BillingPage } from '@/features/billing/billing-page';
+import { SettingsPage } from '@/features/settings/settings-page';
 
 function NotFound() {
   return (
@@ -89,6 +94,28 @@ function requireAction(action: Action) {
     const role = readAuthState(context.queryClient).user?.role;
     if (!role || !can(role, action)) {
       throw redirect({ to: '/' });
+    }
+  };
+}
+
+/**
+ * Guard de ruta combinado por acción RBAC y/o módulo opcional (Fase 4). El estado de
+ * módulos se lee del cache de React Query (lo precarga el nav); si aún no está (carga
+ * directa por URL), se permite y el servidor revalida con PRECONDITION_FAILED. Un
+ * módulo desactivado no debe aparecer en la UI, y el acceso directo redirige al inicio.
+ */
+function requireAccess({ action, module }: { action?: Action; module?: OptionalModule }) {
+  return ({ context }: { context: RouterContext }) => {
+    const role = readAuthState(context.queryClient).user?.role;
+    if (action && (!role || !can(role, action))) {
+      throw redirect({ to: '/' });
+    }
+    if (module) {
+      const key = getQueryKey(trpc.platform.modules.active, undefined, 'query');
+      const modules = context.queryClient.getQueryData<ActiveModules>(key);
+      if (modules && !modules[module]) {
+        throw redirect({ to: '/' });
+      }
     }
   };
 }
@@ -184,6 +211,27 @@ const communicationRoute = createRoute({
   component: CommunicationPage,
 });
 
+const inventoryRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/inventory',
+  beforeLoad: requireAccess({ action: 'product:read', module: 'inventory' }),
+  component: InventoryPage,
+});
+
+const billingRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/billing',
+  beforeLoad: requireAccess({ action: 'billing:read', module: 'billing' }),
+  component: BillingPage,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: '/settings',
+  beforeLoad: requireAction('settings:update'),
+  component: SettingsPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   authedRoute.addChildren([
@@ -200,6 +248,9 @@ const routeTree = rootRoute.addChildren([
     attendanceRoute,
     reportsRoute,
     communicationRoute,
+    inventoryRoute,
+    billingRoute,
+    settingsRoute,
   ]),
 ]);
 
