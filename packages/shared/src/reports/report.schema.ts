@@ -7,10 +7,17 @@ import { EXPORT_FORMATS, REPORT_GROUP_BY, REPORT_TYPES } from '../domain/reports
  * reporte de ingresos y parámetros de exportación (Excel/CSV/PDF).
  */
 
+/**
+ * Fecha-calendario `YYYY-MM-DD` (date-only). El backend la resuelve a los límites
+ * de día de la zona de Lima (ver ReportsService.resolveRange), de modo que el rango
+ * sea coherente con el resto del sistema y no dependa de la zona del navegador.
+ */
+const ymdDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (usa YYYY-MM-DD).');
+
 /** Rango de fechas (filtro de reportes). Ambos extremos opcionales (default: servicio). */
 export const reportRangeSchema = z.object({
-  from: optionalText(z.coerce.date()),
-  to: optionalText(z.coerce.date()),
+  from: optionalText(ymdDate),
+  to: optionalText(ymdDate),
 });
 export type ReportRangeInput = z.infer<typeof reportRangeSchema>;
 

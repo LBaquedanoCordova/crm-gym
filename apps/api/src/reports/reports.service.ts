@@ -7,7 +7,12 @@ import {
   type RevenueReportInput,
 } from '@crm-gym/shared';
 import { AccessService } from '../access/access.service.js';
-import { limaDayStartUtc, limaMonthStartUtc, limaToday } from '../common/utils/time.js';
+import {
+  limaDayEndUtc,
+  limaDayStartUtc,
+  limaMonthStartUtc,
+  limaToday,
+} from '../common/utils/time.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { bucketRevenue, computeRetention } from './report-calcs.js';
 import { buildReportExport } from './export/export.js';
@@ -160,7 +165,8 @@ export class ReportsService {
 
   /** Reporte de asistencia: totales y distribución (horas pico, día de semana). */
   async attendance(tenantId: string, input: ReportRangeInput): Promise<AttendanceReportView> {
-    const stats = await this.access.stats(tenantId, { from: input.from, to: input.to });
+    const range = this.resolveRange(input);
+    const stats = await this.access.stats(tenantId, { from: range.from, to: range.to });
     return {
       from: stats.from,
       to: stats.to,
@@ -299,12 +305,30 @@ export class ReportsService {
     return rows.map((r) => r.clientId);
   }
 
-  /** Normaliza el rango (default: últimos 30 días hasta ahora). */
+  /**
+   * Normaliza el rango a instantes UTC que delimitan días calendario de **Lima**:
+   * `from` = 00:00 del día Lima indicado; `to` = 23:59:59.999 del día Lima indicado
+   * (inclusive). Las entradas son `YYYY-MM-DD` (date-only); sin ellas, el default es
+   * los últimos 30 días calendario de Lima hasta hoy. Así el filtro es coherente con
+   * el resto del sistema y no depende de la zona del navegador.
+   */
   private resolveRange(input: ReportRangeInput): Range {
-    const to = input.to ?? new Date();
-    const from = input.from ?? new Date(to.getTime() - 30 * 86_400_000);
+    const now = new Date();
+    const to = input.to ? limaDayEndUtc(ymdAnchor(input.to)) : limaDayEndUtc(now);
+    const from = input.from
+      ? limaDayStartUtc(ymdAnchor(input.from))
+      : new Date(limaDayStartUtc(now).getTime() - 29 * 86_400_000);
     return { from, to };
   }
+}
+
+/**
+ * Ancla un `YYYY-MM-DD` a las 12:00 UTC de ese día: ese instante cae siempre dentro
+ * del mismo día calendario de Lima (12:00 UTC = 07:00 Lima), de modo que
+ * `limaDayStartUtc`/`limaDayEndUtc` deriven los límites del día correcto sin desfase.
+ */
+function ymdAnchor(ymd: string): Date {
+  return new Date(`${ymd}T12:00:00.000Z`);
 }
 
 function emptyByMethod(): RevenueByMethod {

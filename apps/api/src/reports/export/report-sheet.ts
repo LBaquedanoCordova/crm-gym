@@ -1,4 +1,5 @@
 import { REPORT_TYPE_LABELS, type PaymentMethod, type ReportType } from '@crm-gym/shared';
+import { toLimaMinute } from '../../common/utils/time.js';
 import type {
   AttendanceReportView,
   CashReportView,
@@ -153,8 +154,8 @@ function cashSheet(title: string, data: CashReportView): Sheet {
       { header: 'Diferencia (S/)', key: 'difference' },
     ],
     rows: data.sessions.map((s) => ({
-      openedAt: s.openedAt.toISOString().slice(0, 16).replace('T', ' '),
-      closedAt: s.closedAt ? s.closedAt.toISOString().slice(0, 16).replace('T', ' ') : '',
+      openedAt: toLimaMinute(s.openedAt),
+      closedAt: s.closedAt ? toLimaMinute(s.closedAt) : '',
       opening: s.openingAmount,
       income: s.income,
       expenses: s.expenses,

@@ -53,9 +53,9 @@ export const ACTIONS = [
   'report:read',
   'report:financial',
   'report:export',
-  // Comunicación (Fase 3). `send` cubre el envío manual por wa.me / disparo manual.
+  // Comunicación (Fase 3): lista de contacto y seguimiento de envíos. El contacto
+  // manual por `wa.me` lo abre el navegador (no hay acción de envío en el servidor).
   'communication:read',
-  'communication:send',
   // Configuración del negocio (Fase 3): settings de mensajería. `update` incluye
   // credenciales de WhatsApp (config sensible): solo owner (producto §6).
   'settings:read',
@@ -105,7 +105,6 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     'report:export',
     // Comunicación: ve el seguimiento y contacta por wa.me.
     'communication:read',
-    'communication:send',
     // Configuración: admin consulta los settings de mensajería, pero NO los edita
     // (credenciales de WhatsApp = configuración sensible, reservada a owner).
     'settings:read',
@@ -133,7 +132,6 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     'report:read',
     // Comunicación: ve la lista de contacto y contacta por wa.me (manual).
     'communication:read',
-    'communication:send',
   ]),
 };
 

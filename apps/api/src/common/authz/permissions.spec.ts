@@ -66,4 +66,33 @@ describe('Matriz RBAC (can)', () => {
       expect(can(role, 'attendance:read')).toBe(true);
     }
   });
+
+  it('Reportes (Fase 3): recepción ve los básicos pero no los financieros ni exporta', () => {
+    // Los tres roles ven el dashboard y los reportes operativos.
+    for (const role of [UserRole.OWNER, UserRole.ADMIN, UserRole.RECEPTIONIST]) {
+      expect(can(role, 'report:read')).toBe(true);
+    }
+    // Financieros (ingresos/caja) y exportación: solo owner/admin (producto §6).
+    expect(can(UserRole.OWNER, 'report:financial')).toBe(true);
+    expect(can(UserRole.ADMIN, 'report:financial')).toBe(true);
+    expect(can(UserRole.RECEPTIONIST, 'report:financial')).toBe(false);
+    expect(can(UserRole.OWNER, 'report:export')).toBe(true);
+    expect(can(UserRole.ADMIN, 'report:export')).toBe(true);
+    expect(can(UserRole.RECEPTIONIST, 'report:export')).toBe(false);
+  });
+
+  it('Comunicación y settings (Fase 3): todos contactan; solo owner edita settings', () => {
+    // Lista de contacto / seguimiento: los tres roles.
+    for (const role of [UserRole.OWNER, UserRole.ADMIN, UserRole.RECEPTIONIST]) {
+      expect(can(role, 'communication:read')).toBe(true);
+    }
+    // Lectura de settings de mensajería: owner/admin, no recepción.
+    expect(can(UserRole.OWNER, 'settings:read')).toBe(true);
+    expect(can(UserRole.ADMIN, 'settings:read')).toBe(true);
+    expect(can(UserRole.RECEPTIONIST, 'settings:read')).toBe(false);
+    // Edición de settings (credenciales de WhatsApp): solo owner.
+    expect(can(UserRole.OWNER, 'settings:update')).toBe(true);
+    expect(can(UserRole.ADMIN, 'settings:update')).toBe(false);
+    expect(can(UserRole.RECEPTIONIST, 'settings:update')).toBe(false);
+  });
 });

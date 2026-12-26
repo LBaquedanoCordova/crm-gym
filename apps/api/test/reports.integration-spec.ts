@@ -7,7 +7,7 @@ import { ReportsModule } from '../src/reports/reports.module.js';
 import { ReportsService } from '../src/reports/reports.service.js';
 import { MembershipsModule } from '../src/memberships/memberships.module.js';
 import { MembershipsService } from '../src/memberships/memberships.service.js';
-import { limaToday } from '../src/common/utils/time.js';
+import { limaToday, toYmd } from '../src/common/utils/time.js';
 import { runWithTenant } from '../src/prisma/tenant-context.js';
 import { createOwnerClient, createTenantWithUser, cleanupTenants } from './helpers/tenant.js';
 
@@ -136,7 +136,7 @@ describe('Reports y normalización (integración)', () => {
       },
     });
     const report = await runWithTenant(tenantId, () =>
-      reports.retention(tenantId, { from: day(-10), to: day(10) }),
+      reports.retention(tenantId, { from: toYmd(day(-10)), to: toYmd(day(10)) }),
     );
     expect(report.startCount).toBeGreaterThanOrEqual(1);
     expect(report.retained).toBe(report.startCount);
@@ -222,5 +222,67 @@ describe('Reports y normalización (integración)', () => {
     expect(row?.status).toBe('ACTIVE');
     expect(row?.frozenUntil).toBeNull();
     expect(freezeRow?.resumedAt).not.toBeNull();
+  });
+
+  it('clients: cuenta nuevos clientes, nuevas membresías y padrón activo', async () => {
+    const report = await runWithTenant(tenantId, () => reports.clients(tenantId, {}));
+    expect(report.newClients).toBeGreaterThanOrEqual(1);
+    expect(report.activeClients).toBeGreaterThanOrEqual(1);
+  });
+
+  it('attendance: responde totales y distribución sin asistencias', async () => {
+    const report = await runWithTenant(tenantId, () => reports.attendance(tenantId, {}));
+    expect(report.total).toBeGreaterThanOrEqual(0);
+    expect(report.byWeekday).toHaveLength(7);
+    expect(report.byHour).toHaveLength(24);
+  });
+
+  it('delinquency: devuelve conteos y la lista de morosos (snapshot actual)', async () => {
+    const report = await runWithTenant(tenantId, () => reports.delinquency(tenantId));
+    expect(report.overdueCount).toBeGreaterThanOrEqual(0);
+    expect(Array.isArray(report.overdue)).toBe(true);
+  });
+
+  it('cash: incluye un turno cerrado dentro del rango con sus totales', async () => {
+    const session = await owner.cashRegisterSession.create({
+      data: {
+        tenantId,
+        status: 'CLOSED',
+        openingAmount: 50,
+        openedAt: new Date(),
+        closedAt: new Date(),
+        countedCashAmount: 150,
+        expectedCashAmount: 150,
+        difference: 0,
+      },
+    });
+    const client = await newClient();
+    await owner.payment.create({
+      data: {
+        tenantId,
+        cashSessionId: session.id,
+        clientId: client.id,
+        amount: 100,
+        method: 'CASH',
+        status: 'COMPLETED',
+        receiptNumber: ++receiptSeq,
+      },
+    });
+    const report = await runWithTenant(tenantId, () => reports.cash(tenantId, {}));
+    const row = report.sessions.find((s) => s.sessionId === session.id);
+    expect(row).toBeDefined();
+    expect(row?.income).toBe(100);
+    expect(report.totalIncome).toBeGreaterThanOrEqual(100);
+  });
+
+  it('export: genera XLSX/CSV/PDF en base64 con filename y mime coherentes', async () => {
+    for (const format of ['XLSX', 'CSV', 'PDF'] as const) {
+      const file = await runWithTenant(tenantId, () =>
+        reports.export(tenantId, { type: 'REVENUE', format, groupBy: 'DAY' }),
+      );
+      expect(Buffer.from(file.base64, 'base64').length).toBeGreaterThan(0);
+      expect(file.filename).toContain('revenue');
+      expect(file.mimeType.length).toBeGreaterThan(0);
+    }
   });
 });

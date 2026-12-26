@@ -26,8 +26,10 @@ import { useCan } from '@/features/auth/use-can';
 import type { RouterOutputs } from '@/features/auth/auth-types';
 
 interface Range {
-  from?: Date;
-  to?: Date;
+  // Fecha-calendario YYYY-MM-DD (date-only). El backend la resuelve a los límites
+  // de día de Lima, evitando desfases por la zona del navegador.
+  from?: string;
+  to?: string;
 }
 
 export function ReportsPage() {
@@ -37,8 +39,8 @@ export function ReportsPage() {
   const [toText, setToText] = useState('');
 
   const range: Range = {
-    from: fromText ? new Date(fromText) : undefined,
-    to: toText ? new Date(`${toText}T23:59:59`) : undefined,
+    from: fromText || undefined,
+    to: toText || undefined,
   };
 
   return (
@@ -127,10 +129,14 @@ function ExportButtons({
   range: Range;
   groupBy?: ReportGroupBy;
 }) {
+  const can = useCan();
   const exportReport = trpc.reports.export.useMutation({
     onSuccess: (file) => downloadBase64(file),
     onError: (error) => toast.error(error.message),
   });
+  // La exportación requiere `report:export` (recepción no exporta): sin el permiso
+  // no se muestran los botones (el servidor además revalida).
+  if (!can('report:export')) return null;
   return (
     <div className="flex flex-wrap gap-2">
       {EXPORT_FORMATS.map((format: ExportFormat) => (
