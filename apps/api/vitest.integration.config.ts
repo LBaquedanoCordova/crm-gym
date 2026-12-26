@@ -22,8 +22,13 @@ try {
 process.env.JOBS_ENABLED = 'false';
 
 // Clave de cifrado determinista para tests (NO productiva): el cifrado at-rest del
-// token de WhatsApp (settings) la exige. Si el entorno ya trae una, se respeta.
-process.env.ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString('base64');
+// token de WhatsApp/OSE (settings) la exige. Una clave ausente O vacía (p. ej.
+// `ENCRYPTION_KEY=""` heredada del `.env` local) se sustituye por esta, igual que
+// el esquema de la app trata `''` como no configurada (env.schema.ts). Si el
+// entorno ya trae una clave válida, se respeta.
+if (!process.env.ENCRYPTION_KEY) {
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+}
 
 export default defineConfig({
   test: {
