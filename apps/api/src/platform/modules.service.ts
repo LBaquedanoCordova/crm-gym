@@ -50,6 +50,22 @@ export class ModulesService {
     userId: string,
     input: UpdateModulesInput,
   ): Promise<ActiveModules> {
+    // Misma invariante que billing.updateConfig (regla única en el servidor): no puede
+    // quedar billingEnabled=true sin RUC, o cada venta encolaría boletas que fallan al
+    // emitir. El switch de módulos no envía RUC, así que se valida contra el guardado.
+    if (input.billingEnabled) {
+      const settings = await this.prisma.db.tenantSettings.findUnique({
+        where: { tenantId },
+        select: { billingRuc: true },
+      });
+      if (!settings?.billingRuc) {
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: 'Configura el RUC del emisor en Facturación antes de activar el módulo.',
+        });
+      }
+    }
+
     return this.prisma.withTenant(tenantId, async (tx) => {
       const row = await tx.tenantSettings.upsert({
         where: { tenantId },

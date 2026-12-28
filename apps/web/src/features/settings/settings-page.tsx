@@ -31,6 +31,9 @@ export function SettingsPage() {
 function ModulesCard() {
   const utils = trpc.useUtils();
   const { data, isLoading } = trpc.platform.modules.active.useQuery();
+  const { data: billingConfig } = trpc.billing.config.get.useQuery();
+  // La facturación no se puede activar sin un RUC configurado (regla del servidor).
+  const billingReady = Boolean(billingConfig?.ruc);
 
   const update = trpc.platform.modules.update.useMutation({
     onSuccess: async () => {
@@ -57,21 +60,34 @@ function ModulesCard() {
         {isLoading || !data ? (
           <Skeleton className="h-20 w-full" />
         ) : (
-          (['inventory', 'billing'] as const).map((module) => (
-            <label
-              key={module}
-              className="flex items-center justify-between gap-4 rounded-md border border-[var(--color-border)] p-3 text-sm"
-            >
-              <span className="font-medium">{OPTIONAL_MODULE_LABELS[module]}</span>
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-[var(--color-input)]"
-                checked={data[module]}
-                disabled={update.isPending}
-                onChange={(e) => toggle(module, e.target.checked)}
-              />
-            </label>
-          ))
+          (['inventory', 'billing'] as const).map((module) => {
+            // Solo bloquea ACTIVAR facturación sin RUC; apagarla siempre se permite.
+            const blocked = module === 'billing' && !data.billing && !billingReady;
+            return (
+              <label
+                key={module}
+                className={`flex items-center justify-between gap-4 rounded-md border border-[var(--color-border)] p-3 text-sm ${
+                  blocked ? 'opacity-70' : ''
+                }`}
+              >
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-medium">{OPTIONAL_MODULE_LABELS[module]}</span>
+                  {blocked && (
+                    <span className="text-xs text-[var(--color-muted-foreground)]">
+                      Configura el RUC del emisor abajo para poder activarla.
+                    </span>
+                  )}
+                </span>
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 rounded border-[var(--color-input)]"
+                  checked={data[module]}
+                  disabled={update.isPending || blocked}
+                  onChange={(e) => toggle(module, e.target.checked)}
+                />
+              </label>
+            );
+          })
         )}
         <p className="text-xs text-[var(--color-muted-foreground)]">
           Para emitir boletas, además de activar Facturación configura el RUC del emisor abajo.
