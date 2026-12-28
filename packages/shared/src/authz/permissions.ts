@@ -69,9 +69,11 @@ export const ACTIONS = [
   'product:update',
   'product:delete',
   'product:sell',
-  // Facturación (Fase 4, módulo opcional): ver boletas emitidas y reintentar una
-  // fallida (owner/admin). La config del OSE la edita solo owner (`settings:update`).
+  // Facturación (Fase 4, módulo opcional): ver boletas emitidas (`billing:read`) y
+  // reintentar la emisión de una fallida (`billing:retry`, mutación) — ambas
+  // owner/admin. La config del OSE la edita solo owner (`settings:update`).
   'billing:read',
+  'billing:retry',
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -128,6 +130,7 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     'product:sell',
     // Facturación: admin ve las boletas emitidas y reintenta las fallidas.
     'billing:read',
+    'billing:retry',
   ]),
   RECEPTIONIST: new Set<Action>([
     'client:read',

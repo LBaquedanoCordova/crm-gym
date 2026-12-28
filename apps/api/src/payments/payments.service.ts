@@ -214,7 +214,10 @@ export class PaymentsService {
   ): Promise<PaymentWithRelations> {
     const payment = await this.prisma.db.payment.findFirst({
       where: { id: input.paymentId, tenantId },
-      include: { cashSession: { select: { status: true } } },
+      include: {
+        cashSession: { select: { status: true } },
+        invoice: { select: { id: true, status: true } },
+      },
     });
     if (!payment) {
       throw new TRPCError({ code: 'NOT_FOUND', message: 'Pago no encontrado.' });
@@ -233,6 +236,17 @@ export class PaymentsService {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: 'No se puede anular un pago de una caja ya cerrada.',
+      });
+    }
+    // Simetría con la anulación de ventas (sales.service): si la boleta ya fue
+    // emitida, la baja ante SUNAT exige nota de crédito / comunicación de baja
+    // (fase posterior) y se bloquea para no dejar estado interno↔SUNAT inconsistente.
+    // La anulación no devuelve dinero; esto rige solo el documento tributario.
+    if (payment.invoice?.status === 'ISSUED') {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message:
+          'El pago tiene una boleta emitida. La anulación ante SUNAT se gestiona por nota de crédito (fase posterior).',
       });
     }
 
@@ -296,6 +310,16 @@ export class PaymentsService {
         await tx.membership.update({
           where: { id: payment.membershipId },
           data: { status: 'CANCELLED' },
+        });
+      }
+
+      // Boleta aún no emitida (PENDING/FAILED): cancélala para que el worker no la
+      // emita (una boleta de un pago anulado sería incorrecta ante SUNAT). El caso
+      // ISSUED ya se bloqueó arriba. Espejo de sales.service.void.
+      if (payment.invoice) {
+        await tx.invoice.update({
+          where: { id: payment.invoice.id },
+          data: { status: 'VOIDED', error: null },
         });
       }
 

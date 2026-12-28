@@ -191,7 +191,9 @@ export class ReportsService {
         quantitySold: g._sum.quantity ?? 0,
         revenue: includeFinancial ? round2(Number(g._sum.lineTotal ?? 0)) : null,
       }))
-      .sort((a, b) => b.quantitySold - a.quantitySold);
+      .sort((a, b) => b.quantitySold - a.quantitySold)
+      // Cota defensiva: "más vendidos" solo necesita el top; evita series enormes.
+      .slice(0, 100);
 
     return {
       from: range.from,

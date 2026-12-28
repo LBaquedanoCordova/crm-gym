@@ -355,6 +355,7 @@ El frontend replica los chequeos con guards `beforeLoad` (UX); **el servidor sie
   - Comunicación (Fase 3): outbox de bienvenida, envío en modo log, recordatorios con dedup por período y settings sin exponer el token.
   - Reportes (Fase 3): ingresos/retención/clientes/morosidad/asistencia/caja, **comparativo por período** (actual vs período anterior equivalente), normalización diaria de membresías (EXPIRED + auto-reanudación) y exportación Excel/CSV/PDF en base64.
   - Comunicación (Fase 3): cifrado at-rest del `access_token` de WhatsApp (`secret-cipher`) y guardado que exige `ENCRYPTION_KEY`.
+  - Inventario/Facturación (Fase 4): CRUD de productos, venta atómica y anulación que restaura stock, outbox de boleta (PENDING→ISSUED, fallo→FAILED+reintento, correlativo sin huecos), gating de módulo; anulación de cobro de membresía **simétrica con su boleta** (cancela una `PENDING`, bloquea una `ISSUED`); y la invariante de RUC en la activación por servidor **y en el alta** (`createTenantBaseData`).
 - **E2E (Playwright):** flujo feliz de UI (login → dashboard con KPIs); flujos de Fase 3 por rol (owner ve el reporte comparativo y la configuración de comunicación; recepción no ve las pestañas financieras ni la configuración); y flujos de Fase 4 (owner gestiona catálogo y ve Facturación/Configuración; recepción vende pero no gestiona; **venta real → recibo → stock descontado → anulación desde Caja → stock restaurado**). La matriz cross-module completa se amplía en Fase 6.
 
 ```powershell

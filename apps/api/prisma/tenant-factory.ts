@@ -76,6 +76,15 @@ export async function createTenantBaseData(
   prisma: PrismaClient,
   input: CreateTenantInput,
 ): Promise<CreateTenantResult> {
+  // Invariante única del servidor (billing.updateConfig / modules.update): no se
+  // habilita Billing sin un RUC de emisor válido, o cada cobro/venta encolaría
+  // boletas que fallan al emitir. Se refuerza también en el alta (seed/onboarding).
+  if (input.modules?.billing && !/^\d{11}$/.test(input.billing?.ruc ?? '')) {
+    throw new Error(
+      'No se puede activar el módulo de facturación sin un RUC de emisor válido (11 dígitos).',
+    );
+  }
+
   const tenant = await prisma.tenant.create({
     data: { name: input.name, slug: input.slug },
   });

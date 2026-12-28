@@ -25,6 +25,9 @@ export class ProductsService {
     return this.prisma.db.product.findMany({
       where: { tenantId },
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+      // Cota defensiva: a escala gimnasio el catálogo es pequeño; evita una
+      // respuesta sin límite si algún negocio acumula muchos productos.
+      take: 1000,
     });
   }
 
