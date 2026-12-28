@@ -355,7 +355,7 @@ El frontend replica los chequeos con guards `beforeLoad` (UX); **el servidor sie
   - Comunicación (Fase 3): outbox de bienvenida, envío en modo log, recordatorios con dedup por período y settings sin exponer el token.
   - Reportes (Fase 3): ingresos/retención/clientes/morosidad/asistencia/caja, **comparativo por período** (actual vs período anterior equivalente), normalización diaria de membresías (EXPIRED + auto-reanudación) y exportación Excel/CSV/PDF en base64.
   - Comunicación (Fase 3): cifrado at-rest del `access_token` de WhatsApp (`secret-cipher`) y guardado que exige `ENCRYPTION_KEY`.
-- **E2E (Playwright):** flujo feliz de UI (login → dashboard con KPIs) y flujos de Fase 3 por rol (owner ve el reporte comparativo y la configuración de comunicación; recepción no ve las pestañas financieras ni la configuración). La matriz cross-module completa se amplía en Fase 6.
+- **E2E (Playwright):** flujo feliz de UI (login → dashboard con KPIs); flujos de Fase 3 por rol (owner ve el reporte comparativo y la configuración de comunicación; recepción no ve las pestañas financieras ni la configuración); y flujos de Fase 4 (owner gestiona catálogo y ve Facturación/Configuración; recepción vende pero no gestiona; **venta real → recibo → stock descontado → anulación desde Caja → stock restaurado**). La matriz cross-module completa se amplía en Fase 6.
 
 ```powershell
 pnpm test                               # unit (API + Web)
@@ -396,8 +396,8 @@ La rama `main` está protegida: requiere PR y que todos los checks estén en ver
 | 1    | Clients + Memberships + Users                           | ✅ Completa  |
 | 2    | Payments/Cash + Access/Attendance                       | ✅ Completa  |
 | 3    | Communication (WhatsApp) + Reports/Dashboard            | ✅ Completa  |
-| 4    | Módulos opcionales (Inventory, Billing, onboarding)     | ⏳ Siguiente |
-| 5    | Deploy + Production (Railway, backups, hardening)       | —            |
+| 4    | Módulos opcionales (Inventory, Billing, onboarding)     | ✅ Completa  |
+| 5    | Deploy + Production (Railway, backups, hardening)       | ⏳ Siguiente |
 | 6    | Refinamiento global + QA (E2E, performance, OWASP)      | —            |
 
 Detalle en [`docs/plan-desarrollo.md`](docs/plan-desarrollo.md).
