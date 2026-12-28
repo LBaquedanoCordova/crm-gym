@@ -265,4 +265,52 @@ describe('Billing (integración)', () => {
     const visible = await runWithTenant(other.tenantId, () => prisma.db.invoice.findMany());
     expect(visible).toHaveLength(0);
   });
+
+  /**
+   * updateConfig valida la activación contra el RUC del payload (no contra el previo),
+   * de modo que nunca quede billingEnabled=true con billingRuc=null (estado que haría
+   * fallar toda boleta). Tenant propio para no acoplar con los casos de emisión.
+   */
+  describe('updateConfig: activar facturación exige RUC en el payload', () => {
+    let cfgTenant = '';
+    let cfgUser = '';
+
+    beforeAll(async () => {
+      const t = await createTenantWithUser(owner, { slugPrefix: 'bill-cfg' });
+      cfgTenant = t.tenantId;
+      cfgUser = t.userId;
+      createdTenants.push(t.tenantId);
+    });
+
+    it('rechaza activar sin RUC en el formulario (PRECONDITION_FAILED)', async () => {
+      await expect(
+        runWithTenant(cfgTenant, () =>
+          billing.updateConfig(cfgTenant, cfgUser, { billingEnabled: true, series: 'B001' }),
+        ),
+      ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    });
+
+    it('activa con RUC en el formulario y lo persiste', async () => {
+      const view = await runWithTenant(cfgTenant, () =>
+        billing.updateConfig(cfgTenant, cfgUser, {
+          billingEnabled: true,
+          ruc: '20123456789',
+          series: 'B001',
+        }),
+      );
+      expect(view.billingEnabled).toBe(true);
+      expect(view.ruc).toBe('20123456789');
+    });
+
+    it('no borra el RUC en silencio: reenviar activo sin RUC falla y conserva el guardado', async () => {
+      await expect(
+        runWithTenant(cfgTenant, () =>
+          billing.updateConfig(cfgTenant, cfgUser, { billingEnabled: true, series: 'B001' }),
+        ),
+      ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+      const row = await owner.tenantSettings.findUniqueOrThrow({ where: { tenantId: cfgTenant } });
+      expect(row.billingRuc).toBe('20123456789');
+      expect(row.billingEnabled).toBe(true);
+    });
+  });
 });

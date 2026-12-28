@@ -295,13 +295,12 @@ export class BillingService {
       });
     }
 
-    const existing = await this.prisma.db.tenantSettings.findUnique({
-      where: { tenantId },
-      select: { billingRuc: true },
-    });
-    const ruc = input.ruc ?? existing?.billingRuc ?? null;
-    // Habilitar facturación exige un RUC configurado (requisito para emitir boletas).
-    if (input.billingEnabled && !ruc) {
+    // Validar contra el valor que REALMENTE se escribe (el del formulario), no contra
+    // el RUC previo: el guardado reemplaza la config con lo enviado (la UI precarga los
+    // valores guardados), así que activar exige un RUC presente en el payload. De lo
+    // contrario, enviar billingEnabled=true sin RUC validaría contra el previo pero
+    // persistiría null, dejando la facturación activa sin RUC (boletas FAILED).
+    if (input.billingEnabled && !input.ruc) {
       throw new TRPCError({
         code: 'PRECONDITION_FAILED',
         message: 'Configura el RUC del emisor antes de activar la facturación.',
