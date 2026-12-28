@@ -553,6 +553,18 @@ async function main(): Promise<void> {
 
   await seedInventory(tenant.id, ownerUserId, clients);
 
+  // El seed crea pagos con `receiptNumber` explícito (1..N). Avanza el contador por
+  // tenant para que el primer cobro/venta real reserve N+1 y no colisione con el
+  // índice único [tenantId, receiptNumber]. Espejo del `billingNextNumber`.
+  const receiptAgg = await prisma.payment.aggregate({
+    _max: { receiptNumber: true },
+    where: { tenantId: tenant.id },
+  });
+  await prisma.tenantSettings.update({
+    where: { tenantId: tenant.id },
+    data: { receiptNextNumber: (receiptAgg._max.receiptNumber ?? 0) + 1 },
+  });
+
   const allUsers = [
     { email: DEMO_OWNER.email, role: UserRole.OWNER },
     ...DEMO_EXTRA_USERS.map((u) => ({ email: u.email, role: u.role })),

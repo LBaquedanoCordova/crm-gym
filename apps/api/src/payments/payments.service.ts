@@ -15,7 +15,7 @@ import {
   type PreparedRenew,
 } from '../memberships/memberships.service.js';
 import { Prisma, type Membership } from '../prisma/client.js';
-import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { CashService } from './cash.service.js';
 import type { PaymentForReceipt, PaymentWithRelations } from './payment.view.js';
 
@@ -142,7 +142,7 @@ export class PaymentsService {
           ? await this.memberships.assignTx(tx, tenantId, userId, assignPrepared)
           : await this.memberships.renewTx(tx, tenantId, userId, renewPrepared!);
 
-        const receiptNumber = await this.nextReceiptNumber(tx, tenantId);
+        const receiptNumber = await this.cash.reserveReceiptNumber(tx, tenantId);
         const payment = await tx.payment.create({
           data: {
             tenantId,
@@ -326,14 +326,6 @@ export class PaymentsService {
       orderBy: { createdAt: 'desc' },
       include: PAYMENT_INCLUDE,
     });
-  }
-
-  private async nextReceiptNumber(tx: TenantTx, tenantId: string): Promise<number> {
-    const agg = await tx.payment.aggregate({
-      _max: { receiptNumber: true },
-      where: { tenantId },
-    });
-    return (agg._max.receiptNumber ?? 0) + 1;
   }
 
   private translate(error: unknown): TRPCError {

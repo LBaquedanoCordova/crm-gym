@@ -53,6 +53,26 @@ export class CashService {
     return session;
   }
 
+  /**
+   * Reserva de forma ATÓMICA el siguiente número de recibo interno del negocio,
+   * incrementando el contador `receiptNextNumber` de `TenantSettings` DENTRO de la
+   * transacción del cobro/venta. El lock de fila serializa cobros concurrentes (a
+   * escala de un gimnasio es despreciable) y garantiza unicidad sin depender del
+   * antiguo MAX(receiptNumber)+1 (que podía colisionar entre dos cajas). Como el
+   * incremento vive en la misma transacción que crea el `Payment`, un rollback lo
+   * revierte (no deja huecos). Usa `upsert` por si el negocio aún no tiene settings
+   * (tenants de prueba); un negocio nuevo arranca en 1.
+   */
+  async reserveReceiptNumber(tx: TenantTx, tenantId: string): Promise<number> {
+    const settings = await tx.tenantSettings.upsert({
+      where: { tenantId },
+      create: { tenantId, receiptNextNumber: 2 },
+      update: { receiptNextNumber: { increment: 1 } },
+      select: { receiptNextNumber: true },
+    });
+    return settings.receiptNextNumber - 1;
+  }
+
   async open(tenantId: string, userId: string, input: OpenCashInput): Promise<CashRegisterSession> {
     const existing = await this.getOpenSession(tenantId);
     if (existing) {

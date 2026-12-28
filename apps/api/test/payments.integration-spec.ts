@@ -326,6 +326,46 @@ describe('Payments/Cash (integración)', () => {
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
+  it('cobros consecutivos reservan recibos sin huecos vía el contador por tenant (C3)', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const clientA = await newClient();
+    const clientB = await newClient();
+    const a = await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        {
+          operation: 'ASSIGN',
+          clientId: clientA,
+          planId,
+          method: 'CASH',
+          idempotencyKey: randomUUID(),
+        },
+        false,
+      ),
+    );
+    const b = await runWithTenant(tenantId, () =>
+      payments.collect(
+        tenantId,
+        userId,
+        {
+          operation: 'ASSIGN',
+          clientId: clientB,
+          planId,
+          method: 'CASH',
+          idempotencyKey: randomUUID(),
+        },
+        false,
+      ),
+    );
+    // Correlativos consecutivos, sin huecos.
+    expect(b.receiptNumber).toBe(a.receiptNumber + 1);
+    // El contador por tenant quedó en el siguiente número a reservar.
+    const settings = await owner.tenantSettings.findUniqueOrThrow({ where: { tenantId } });
+    expect(settings.receiptNextNumber).toBe(b.receiptNumber + 1);
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 200 }));
+  });
+
   it('RLS: otro tenant no ve cajas ni pagos', async () => {
     const other = await createTenantWithUser(owner, { slugPrefix: 'pay-x' });
     createdTenants.push(other.tenantId);

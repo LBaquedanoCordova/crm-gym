@@ -6,7 +6,7 @@ import { BillingService } from '../billing/billing.service.js';
 import { CashService } from '../payments/cash.service.js';
 import { ModulesService } from '../platform/modules.service.js';
 import { Prisma } from '../prisma/client.js';
-import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import {
   buildSaleLines,
   InventoryRuleError,
@@ -117,7 +117,7 @@ export class SalesService {
           }
         }
 
-        const receiptNumber = await this.nextReceiptNumber(tx, tenantId);
+        const receiptNumber = await this.cash.reserveReceiptNumber(tx, tenantId);
         const payment = await tx.payment.create({
           data: {
             tenantId,
@@ -280,11 +280,6 @@ export class SalesService {
       include: SALE_RECEIPT_INCLUDE,
     });
     return (payments as unknown as PaymentSaleReceipt[]).map(toSaleReceiptView);
-  }
-
-  private async nextReceiptNumber(tx: TenantTx, tenantId: string): Promise<number> {
-    const agg = await tx.payment.aggregate({ _max: { receiptNumber: true }, where: { tenantId } });
-    return (agg._max.receiptNumber ?? 0) + 1;
   }
 
   private translate(error: unknown): TRPCError {
