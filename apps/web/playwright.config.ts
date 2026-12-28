@@ -35,7 +35,9 @@ export default defineConfig({
       timeout: 180_000,
       stdout: 'pipe',
       stderr: 'pipe',
-      env: { JOBS_ENABLED: 'false' },
+      // AUTH_RATE_LIMIT_MAX elevado: la suite hace muchos logins por corrida desde la
+      // misma IP; el default productivo (10) agotaría el límite anti-fuerza-bruta.
+      env: { JOBS_ENABLED: 'false', AUTH_RATE_LIMIT_MAX: '1000' },
     },
     {
       command: 'pnpm --filter @crm-gym/web dev',
