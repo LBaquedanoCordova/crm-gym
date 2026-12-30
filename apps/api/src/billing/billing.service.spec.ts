@@ -15,9 +15,7 @@ function makeService(overrides: {
 }) {
   const publish = overrides.pgBoss?.publish ?? vi.fn().mockResolvedValue(undefined);
   const invoiceFindMany = vi.fn(
-    async (args: {
-      where: { tenantId: string; status?: string; createdAt?: { lt: Date } };
-    }) => {
+    async (args: { where: { tenantId: string; status?: string; createdAt?: { lt: Date } } }) => {
       return overrides.staleByTenant?.[args.where.tenantId] ?? [];
     },
   );
