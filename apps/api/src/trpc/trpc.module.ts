@@ -7,6 +7,9 @@ import { AccessModule } from '../access/access.module.js';
 import { CommunicationModule } from '../communication/communication.module.js';
 import { ReportsModule } from '../reports/reports.module.js';
 import { UsersModule } from '../users/users.module.js';
+import { InventoryModule } from '../inventory/inventory.module.js';
+import { BillingModule } from '../billing/billing.module.js';
+import { PlatformModule } from '../platform/platform.module.js';
 import { TrpcRouter } from './trpc.router.js';
 
 @Module({
@@ -20,6 +23,9 @@ import { TrpcRouter } from './trpc.router.js';
     AccessModule,
     CommunicationModule,
     ReportsModule,
+    InventoryModule,
+    BillingModule,
+    PlatformModule,
   ],
   providers: [TrpcRouter],
   exports: [TrpcRouter],

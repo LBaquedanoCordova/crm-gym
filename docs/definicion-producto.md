@@ -227,7 +227,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 
 **Cierre de caja:** al abrir el turno se registra el monto inicial → durante el día se registran cobros y egresos → al cerrar, el sistema muestra el total esperado para el arqueo, con el detalle de quién cobró.
 
-**Venta de producto (módulo opcional):** recepción selecciona el producto → registra la venta → se descuenta el stock → el importe suma a la caja del día; si el stock queda bajo, se muestra alerta.
+**Venta de producto (módulo opcional):** recepción selecciona el/los producto(s) y la cantidad → el sistema calcula el total (el precio lo pone el producto, no se teclea) y muestra el resumen a confirmar → al confirmar, se descuenta el stock y el importe suma a la caja del día con su recibo correlativo y quién cobró; si el stock queda bajo, se muestra alerta. La venta de productos y el cobro de membresías son operaciones **separadas** (no se combinan en un mismo comprobante). Si el negocio tiene la boleta activa y la venta identifica al cliente con su documento, se emite boleta electrónica; de lo contrario, recibo interno. Anular una venta (dueño/admin, con la caja abierta) **restaura el stock**.
 
 ## 8. Reglas de negocio
 
@@ -243,7 +243,7 @@ Prioridad: **Imprescindible** (lanzamiento) · **Deseable** (lanzamiento si hay 
 - **Corrección/anulación de pagos:** solo dueño/admin; queda en auditoría. **No hay devolución de dinero**; anular es una corrección que, además, revierte la membresía que el pago había activado o renovado.
 - **Morosidad:** un cliente vencido queda marcado como moroso/vencido y su ingreso se restringe según el período de gracia.
 - **Caja:** se abre con monto inicial, admite egresos y se cierra con arqueo diario; cada movimiento registra al usuario responsable.
-- **Boleta electrónica:** se emite en caja al momento del pago presencial; es **activable por cada negocio** (incluida en el plan, sin costo extra). Para el negocio que no la active, se mantiene el recibo interno no tributario.
+- **Boleta electrónica:** se emite en caja al momento del pago presencial; es **activable por cada negocio** (incluida en el plan, sin costo extra). Requiere identificar al cliente con su documento: si el cobro o la venta no identifica a un cliente con documento, se entrega **recibo interno** no tributario (igual que para el negocio que no la active). La boleta nunca retrasa ni bloquea la caja: el recibo se entrega al instante y la boleta se emite enseguida de forma automática; si el servicio externo falla, se reintenta solo y la boleta queda visible para reemitir, sin afectar la operación.
 - **WhatsApp automático:** solo los 3 tipos definidos por el sistema (recordatorio de vencimiento, confirmación de pago y bienvenida). No se permite envío libre por API. Los demás mensajes (riesgo de abandono, otros) se envían por `wa.me` (manual).
 - **Recordatorios de vencimiento:** se envían únicamente antes del vencimiento, en los días previos configurables por cada negocio (por defecto a 7 y a 1 día antes), con un máximo de 2 avisos automáticos por período y sin repetir el mismo aviso. No se envían a diario ni después del vencimiento: el cliente vencido pasa a seguimiento manual por `wa.me`, para no hostigar al cliente.
 - **Respaldo:** automático diario; responsabilidad del proveedor del CRM.

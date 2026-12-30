@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import {
+  isLowStock,
   PAYMENT_METHODS,
+  type PaymentKind,
   type PaymentMethod,
   type ReportExportInput,
   type ReportRangeInput,
   type RevenueReportInput,
 } from '@crm-gym/shared';
 import { AccessService } from '../access/access.service.js';
+import { ModulesService } from '../platform/modules.service.js';
 import {
   limaDayEndUtc,
   limaDayStartUtc,
@@ -23,6 +26,7 @@ import type {
   ComparativeReportView,
   DashboardView,
   DelinquencyReportView,
+  InventoryReportView,
   RetentionReportView,
   RevenueByMethod,
   RevenueReportView,
@@ -46,6 +50,7 @@ export class ReportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
+    private readonly modules: ModulesService,
   ) {}
 
   // --- Dashboard de KPIs -----------------------------------------------------
@@ -59,9 +64,13 @@ export class ReportsService {
     const todayStart = limaDayStartUtc(now);
     const monthStart = limaMonthStartUtc(now);
 
+    // Ventas de productos de hoy: solo si Inventory está activo y hay acceso financiero.
+    const inventoryActive = await this.modules.isEnabled(tenantId, 'inventory');
+
     const [
       revenueToday,
       revenueMonth,
+      productRevenueToday,
       activeClients,
       newClientsMonth,
       follow,
@@ -73,6 +82,9 @@ export class ReportsService {
         : Promise.resolve(null),
       includeFinancial
         ? this.sumPayments(tenantId, { from: monthStart, to: now })
+        : Promise.resolve(null),
+      includeFinancial && inventoryActive
+        ? this.sumPayments(tenantId, { from: todayStart, to: now }, 'PRODUCT')
         : Promise.resolve(null),
       this.prisma.db.membership.count({
         where: { tenantId, status: { in: ['ACTIVE', 'FROZEN'] } },
@@ -93,6 +105,7 @@ export class ReportsService {
       upcomingExpirations: follow.upcoming.length,
       overdueCount: follow.overdue.length,
       cashOpen: openSessions > 0,
+      productRevenueToday,
       occupancyByHour: stats.byHour,
     };
   }
@@ -104,7 +117,7 @@ export class ReportsService {
     const range = this.resolveRange(input);
     const payments = await this.prisma.db.payment.findMany({
       where: { tenantId, status: 'COMPLETED', createdAt: { gte: range.from, lte: range.to } },
-      select: { amount: true, method: true, createdAt: true },
+      select: { amount: true, method: true, kind: true, createdAt: true },
     });
 
     const rows = payments.map((p) => ({
@@ -113,10 +126,14 @@ export class ReportsService {
       createdAt: p.createdAt,
     }));
     const byMethod = emptyByMethod();
+    const byKind = { membership: 0, product: 0 };
     let total = 0;
-    for (const row of rows) {
-      byMethod[row.method] += row.amount;
-      total += row.amount;
+    for (let i = 0; i < payments.length; i += 1) {
+      const amount = rows[i].amount;
+      byMethod[rows[i].method] += amount;
+      if (payments[i].kind === 'PRODUCT') byKind.product += amount;
+      else byKind.membership += amount;
+      total += amount;
     }
     for (const method of PAYMENT_METHODS) byMethod[method] = round2(byMethod[method]);
 
@@ -126,7 +143,63 @@ export class ReportsService {
       groupBy: input.groupBy,
       total: round2(total),
       byMethod,
+      byKind: { membership: round2(byKind.membership), product: round2(byKind.product) },
       series: bucketRevenue(rows, input.groupBy),
+    };
+  }
+
+  /**
+   * Reporte de inventario (Fase 4): niveles de stock con alerta de stock bajo y
+   * productos más vendidos en el rango. Exige el módulo Inventory activo. La columna
+   * de ingresos por producto es financiera: `includeFinancial=false` la devuelve null.
+   */
+  async inventory(
+    tenantId: string,
+    input: ReportRangeInput,
+    includeFinancial: boolean,
+  ): Promise<InventoryReportView> {
+    await this.modules.requireEnabled(tenantId, 'inventory');
+    const range = this.resolveRange(input);
+
+    const products = await this.prisma.db.product.findMany({
+      where: { tenantId, isActive: true },
+      orderBy: { name: 'asc' },
+    });
+    const stock = products.map((p) => ({
+      productId: p.id,
+      name: p.name,
+      stock: p.stock,
+      lowStockThreshold: p.lowStockThreshold,
+      lowStock: isLowStock(p.stock, p.lowStockThreshold),
+    }));
+
+    // Más vendidos: agrega los ítems de ventas NO anuladas del rango por producto.
+    const grouped = await this.prisma.db.productSaleItem.groupBy({
+      by: ['productId', 'productName'],
+      where: {
+        tenantId,
+        sale: {
+          payment: { status: 'COMPLETED', createdAt: { gte: range.from, lte: range.to } },
+        },
+      },
+      _sum: { quantity: true, lineTotal: true },
+    });
+    const topProducts = grouped
+      .map((g) => ({
+        productId: g.productId,
+        name: g.productName,
+        quantitySold: g._sum.quantity ?? 0,
+        revenue: includeFinancial ? round2(Number(g._sum.lineTotal ?? 0)) : null,
+      }))
+      .sort((a, b) => b.quantitySold - a.quantitySold);
+
+    return {
+      from: range.from,
+      to: range.to,
+      totalProducts: stock.length,
+      lowStockCount: stock.filter((s) => s.lowStock).length,
+      stock,
+      topProducts,
     };
   }
 
@@ -288,12 +361,20 @@ export class ReportsService {
    * en base64 (entrega por tRPC; el front decodifica y descarga). `includeFinancial`
    * se valida en el router (los financieros requieren `report:financial`).
    */
-  async export(tenantId: string, input: ReportExportInput): Promise<ReportExportView> {
-    const data = await this.dataForExport(tenantId, input);
+  async export(
+    tenantId: string,
+    input: ReportExportInput,
+    includeFinancial: boolean,
+  ): Promise<ReportExportView> {
+    const data = await this.dataForExport(tenantId, input, includeFinancial);
     return buildReportExport(input.type, input.format, data, this.resolveRange(input));
   }
 
-  private async dataForExport(tenantId: string, input: ReportExportInput): Promise<unknown> {
+  private async dataForExport(
+    tenantId: string,
+    input: ReportExportInput,
+    includeFinancial: boolean,
+  ): Promise<unknown> {
     switch (input.type) {
       case 'REVENUE':
         return this.revenue(tenantId, { ...input, groupBy: input.groupBy ?? 'DAY' });
@@ -309,16 +390,23 @@ export class ReportsService {
         return this.cash(tenantId, input);
       case 'COMPARATIVE':
         return this.comparative(tenantId, input);
+      case 'INVENTORY':
+        return this.inventory(tenantId, input, includeFinancial);
     }
   }
 
   // --- helpers ----------------------------------------------------------------
 
-  /** Suma de pagos COMPLETED en un rango (por `createdAt`). */
-  private async sumPayments(tenantId: string, range: Range): Promise<number> {
+  /** Suma de pagos COMPLETED en un rango (por `createdAt`), opcionalmente por origen. */
+  private async sumPayments(tenantId: string, range: Range, kind?: PaymentKind): Promise<number> {
     const agg = await this.prisma.db.payment.aggregate({
       _sum: { amount: true },
-      where: { tenantId, status: 'COMPLETED', createdAt: { gte: range.from, lte: range.to } },
+      where: {
+        tenantId,
+        status: 'COMPLETED',
+        createdAt: { gte: range.from, lte: range.to },
+        ...(kind ? { kind } : {}),
+      },
     });
     return round2(Number(agg._sum.amount ?? 0));
   }

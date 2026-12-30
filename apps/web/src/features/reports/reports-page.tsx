@@ -24,6 +24,7 @@ import { toast } from '@/components/ui/toaster';
 import { formatCurrency, formatDate, formatDateTime, WEEKDAY_LABELS } from '@/lib/format';
 import { trpc } from '@/lib/trpc';
 import { useCan } from '@/features/auth/use-can';
+import { useActiveModules } from '@/features/platform/use-active-modules';
 import type { RouterOutputs } from '@/features/auth/auth-types';
 
 interface Range {
@@ -36,6 +37,7 @@ interface Range {
 export function ReportsPage() {
   const can = useCan();
   const financial = can('report:financial');
+  const { modules } = useActiveModules();
   const [fromText, setFromText] = useState('');
   const [toText, setToText] = useState('');
 
@@ -78,6 +80,7 @@ export function ReportsPage() {
           <TabsTrigger value="retention">Retención</TabsTrigger>
           {financial && <TabsTrigger value="cash">Caja</TabsTrigger>}
           {financial && <TabsTrigger value="comparative">Comparativo</TabsTrigger>}
+          {modules.inventory && <TabsTrigger value="inventory">Inventario</TabsTrigger>}
         </TabsList>
 
         {financial && (
@@ -105,6 +108,11 @@ export function ReportsPage() {
         {financial && (
           <TabsContent value="comparative">
             <ComparativeTab range={range} />
+          </TabsContent>
+        )}
+        {modules.inventory && (
+          <TabsContent value="inventory">
+            <InventoryTab range={range} />
           </TabsContent>
         )}
       </Tabs>
@@ -230,6 +238,10 @@ function RevenueTab({ range }: { range: Range }) {
             <Tile label="Efectivo" value={formatCurrency(data.byMethod.CASH)} />
             <Tile label="Yape" value={formatCurrency(data.byMethod.YAPE)} />
             <Tile label="Plin" value={formatCurrency(data.byMethod.PLIN)} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Tile label="Membresías" value={formatCurrency(data.byKind.membership)} />
+            <Tile label="Productos" value={formatCurrency(data.byKind.product)} />
           </div>
           {data.series.length > 0 && (
             <Card>
@@ -525,6 +537,84 @@ function VariationBadge({ pct }: { pct: number | null }) {
       )}
       {percent}
     </Badge>
+  );
+}
+
+// --- Inventario (Fase 4) -----------------------------------------------------
+
+function InventoryTab({ range }: { range: Range }) {
+  const can = useCan();
+  const financial = can('report:financial');
+  const { data, isLoading } = trpc.reports.inventory.useQuery(range);
+
+  type StockRow = RouterOutputs['reports']['inventory']['stock'][number];
+  type TopRow = RouterOutputs['reports']['inventory']['topProducts'][number];
+
+  const stockColumns: ColumnDef<StockRow>[] = [
+    { accessorKey: 'name', header: 'Producto' },
+    { accessorKey: 'stock', header: 'Stock' },
+    { accessorKey: 'lowStockThreshold', header: 'Umbral' },
+    {
+      accessorKey: 'lowStock',
+      header: 'Estado',
+      cell: (c) =>
+        c.row.original.lowStock ? (
+          <Badge variant="warning">Stock bajo</Badge>
+        ) : (
+          <Badge variant="success">OK</Badge>
+        ),
+    },
+  ];
+
+  const topColumns: ColumnDef<TopRow>[] = [
+    { accessorKey: 'name', header: 'Producto' },
+    { accessorKey: 'quantitySold', header: 'Vendidos' },
+    ...(financial
+      ? [
+          {
+            accessorKey: 'revenue',
+            header: 'Ingresos (S/)',
+            cell: (c: { row: { original: TopRow } }) =>
+              c.row.original.revenue == null ? '—' : formatCurrency(c.row.original.revenue),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <ExportButtons type="INVENTORY" range={range} />
+      </div>
+      {isLoading || !data ? (
+        <Skeleton className="h-64 w-full" />
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Tile label="Productos activos" value={String(data.totalProducts)} />
+            <Tile label="Con stock bajo" value={String(data.lowStockCount)} />
+          </div>
+          <div>
+            <h3 className="mb-2 text-sm font-semibold">Niveles de stock</h3>
+            <DataTable
+              columns={stockColumns}
+              data={data.stock}
+              caption="Niveles de stock"
+              emptyMessage="No hay productos activos."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-sm font-semibold">Más vendidos (en el rango)</h3>
+            <DataTable
+              columns={topColumns}
+              data={data.topProducts}
+              caption="Productos más vendidos"
+              emptyMessage="No hay ventas en el rango."
+            />
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

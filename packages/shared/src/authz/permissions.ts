@@ -57,9 +57,21 @@ export const ACTIONS = [
   // manual por `wa.me` lo abre el navegador (no hay acción de envío en el servidor).
   'communication:read',
   // Configuración del negocio (Fase 3): settings de mensajería. `update` incluye
-  // credenciales de WhatsApp (config sensible): solo owner (producto §6).
+  // credenciales de WhatsApp (config sensible): solo owner (producto §6). En Fase 4
+  // `settings:update` también cubre la activación de módulos y la config de billing.
   'settings:read',
   'settings:update',
+  // Inventario (Fase 4, módulo opcional). Gestión del catálogo (crear/editar) es
+  // owner/admin; eliminar (desactivar) solo owner (eliminar datos = sensible, §6).
+  // Vender es operación diaria de recepción (producto §6: recepción cobra productos).
+  'product:read',
+  'product:create',
+  'product:update',
+  'product:delete',
+  'product:sell',
+  // Facturación (Fase 4, módulo opcional): ver boletas emitidas y reintentar una
+  // fallida (owner/admin). La config del OSE la edita solo owner (`settings:update`).
+  'billing:read',
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
@@ -108,6 +120,14 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     // Configuración: admin consulta los settings de mensajería, pero NO los edita
     // (credenciales de WhatsApp = configuración sensible, reservada a owner).
     'settings:read',
+    // Inventario: admin gestiona el catálogo y vende, pero NO elimina productos
+    // (eliminar datos = sensible, reservado a owner; usa desactivar).
+    'product:read',
+    'product:create',
+    'product:update',
+    'product:sell',
+    // Facturación: admin ve las boletas emitidas y reintenta las fallidas.
+    'billing:read',
   ]),
   RECEPTIONIST: new Set<Action>([
     'client:read',
@@ -132,6 +152,10 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
     'report:read',
     // Comunicación: ve la lista de contacto y contacta por wa.me (manual).
     'communication:read',
+    // Inventario: recepción ve el catálogo y vende productos en caja, pero no
+    // gestiona el catálogo (crear/editar/eliminar) ni cambia precios/stock.
+    'product:read',
+    'product:sell',
   ]),
 };
 

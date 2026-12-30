@@ -350,7 +350,9 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, §10, §11, §13, §17)
 
 ---
 
-### Fase 4: Módulos opcionales
+### Fase 4: Módulos opcionales — ✅ Completa
+
+> **Estado (2026-12-26):** completa y verificada. Build, lint, typecheck, format, tests unit (web + api) e integración (RLS + flujos de inventario/facturación) en verde. Inventory y Billing quedan como módulos activables por negocio; el OSE corre en **modo log** (sin credenciales reales, que llegan en Fase 5). Ver "Decisiones y refinamientos de cierre" al final de esta sección.
 
 **Alcance:**
 
@@ -401,6 +403,16 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, §10, §11, §13, §17)
 - Si el gym no tiene facturación activa, se mantiene el recibo interno.
 - Script de onboarding crea un tenant funcional con módulos configurados.
 - Un módulo desactivado no aparece en la UI del gym.
+
+**Decisiones y refinamientos de cierre (2026-12-26):**
+
+- **Registro del catálogo por pantalla web (CRUD), no por BD.** El catálogo se gestiona desde `/inventory`: owner/admin crean y editan productos (precio, stock inicial, umbral de stock bajo); recepción solo vende. La reposición/corrección usa una acción **"Ajustar stock"** auditada (`SET`/`ADD`). El seed/onboarding precargan productos de ejemplo solo por conveniencia. (Compras/proveedores siguen **Futura**, producto §5.)
+- **Boleta desacoplada de la caja (outbox + resiliencia).** El cobro/venta nunca depende del OSE: se crea un `Invoice` PENDING en la **misma transacción** del pago y un worker de pg-boss lo emite tras el commit, con **reintentos de backoff exponencial** (5 intentos, 10→160 s), **timeout** (`AbortController`, 15 s) e **idempotencia** (clave derivada del `paymentId`; no re-emite una ISSUED). El **correlativo serie-número SUNAT** se reserva de forma atómica **al emitir con éxito** (si el OSE falla, la transacción revierte sin dejar huecos). Un **barredor** reencola PENDING atascados y la UI permite **reintentar** una FAILED. Un OSE caído deja la venta con **recibo interno** al instante.
+- **Venta en la misma caja que las membresías.** La venta de productos crea un `Payment` con `kind=PRODUCT` (discriminador nuevo; las membresías son `MEMBERSHIP`), reutilizando arqueo, correlativo de recibo y "quién cobró". El descuento de stock es **atómico y anti-carrera** (`updateMany` con predicado `stock >= cantidad`). La anulación restaura el stock de forma simétrica (owner/admin, caja abierta); si la boleta ya fue emitida, la baja ante SUNAT queda para una fase posterior (nota de crédito).
+- **Reglas de negocio documentadas:** boleta sin cliente con documento → **recibo interno** (no boleta); la venta de productos y el cobro de membresía son **flujos separados** (no hay ticket mixto). Ver `docs/definicion-producto.md`.
+- **Eliminar = desactivar (soft-delete).** Un producto con historial de ventas no se borra (`onDelete: Restrict`): se desactiva (`isActive=false`), preservando el historial. Solo owner.
+- **Script de onboarding por terminal** (`pnpm --filter @crm-gym/api onboard -- --slug=… --name=… --owner-email=… --owner-password=… [--modules=inventory,billing]`), idempotente (aborta si el slug existe), reutilizando el helper `createTenantBaseData()` compartido con el seed (DRY).
+- **Cobertura de pruebas:** TDD de la lógica pura de stock (`inventory-rules`) y del formato de boleta SUNAT (`boleta-format`); matriz RBAC de Fase 4; integración (PG real, RLS) de CRUD de productos, venta atómica, stock insuficiente, anulación que restaura stock, outbox de boleta (PENDING→ISSUED, fallo→FAILED+reintento, idempotencia, correlativo sin huecos), billing off → solo recibo y gating de módulo (`PRECONDITION_FAILED`); E2E por rol (owner gestiona y ve Facturación/Configuración; recepción vende pero no gestiona ni ve esas pantallas).
 
 ---
 

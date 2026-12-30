@@ -62,6 +62,14 @@ export class ReportsRouter {
         .input(reportRangeSchema)
         .query(({ ctx, input }) => this.reports.comparative(ctx.user.tenantId, input)),
 
+      // Reporte de inventario (Fase 4, operativo). La columna de ingresos por
+      // producto solo se incluye con report:financial.
+      inventory: actionProcedure('report:read')
+        .input(reportRangeSchema)
+        .query(({ ctx, input }) =>
+          this.reports.inventory(ctx.user.tenantId, input, can(ctx.user.role, 'report:financial')),
+        ),
+
       // Exportación (Excel/CSV/PDF) → base64. Los reportes financieros requieren
       // además report:financial.
       export: actionProcedure('report:export')
@@ -73,7 +81,11 @@ export class ReportsRouter {
               message: 'No tienes permiso para exportar reportes financieros.',
             });
           }
-          return this.reports.export(ctx.user.tenantId, input);
+          return this.reports.export(
+            ctx.user.tenantId,
+            input,
+            can(ctx.user.role, 'report:financial'),
+          );
         }),
     });
   }

@@ -7,6 +7,7 @@ import type {
   VoidPaymentInput,
 } from '@crm-gym/shared';
 import { AuditService } from '../audit/audit.service.js';
+import { BillingService } from '../billing/billing.service.js';
 import { CommunicationService } from '../communication/communication.service.js';
 import {
   MembershipsService,
@@ -80,6 +81,7 @@ export class PaymentsService {
     private readonly memberships: MembershipsService,
     private readonly cash: CashService,
     private readonly communication: CommunicationService,
+    private readonly billing: BillingService,
   ) {}
 
   async collect(
@@ -106,6 +108,9 @@ export class PaymentsService {
     // Outbox: la confirmación de pago se encola en la misma tx del cobro; su envío
     // asíncrono se dispara tras el commit (no bloquea la caja ni la puede tumbar).
     let confirmationMessageId: string | null = null;
+    // Boleta electrónica (si Billing activo y el cliente tiene documento): mismo
+    // outbox desacoplado; un fallo del OSE jamás tumba la caja.
+    let invoiceId: string | null = null;
     try {
       const result = await this.prisma.withTenant(tenantId, async (tx) => {
         // Idempotencia ("pago seguro"): si ya existe un cobro con esta clave, se
@@ -182,10 +187,18 @@ export class PaymentsService {
           endDate: membership.endDate,
           receiptNumber,
         });
+        invoiceId = await this.billing.enqueueInvoice(tx, tenantId, {
+          paymentId: payment.id,
+          clientId: membership.clientId,
+          total: amount,
+        });
         return payment;
       });
       if (confirmationMessageId) {
         await this.communication.publishSend(tenantId, confirmationMessageId);
+      }
+      if (invoiceId) {
+        await this.billing.publishIssue(tenantId, invoiceId);
       }
       return result;
     } catch (error) {
@@ -208,6 +221,13 @@ export class PaymentsService {
     }
     if (payment.status === 'VOIDED') {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'El pago ya está anulado.' });
+    }
+    // Las ventas de producto se anulan por su propio flujo (restaura stock).
+    if (payment.kind === 'PRODUCT') {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Esta es una venta de productos. Anúlala desde Inventario.',
+      });
     }
     if (payment.cashSession.status !== 'OPEN') {
       throw new TRPCError({

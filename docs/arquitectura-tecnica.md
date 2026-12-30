@@ -99,6 +99,17 @@ Migraciones `20261225000000_phase3_communication` (schema) + `20261225000100_pha
 
 El enum `MembershipStatus.EXPIRED` ya existía y era solo derivado en lectura; en Fase 3 el job diario 6 AM lo **escribe** (ver §10).
 
+### Modelos de dominio — Fase 4 (Inventory/Billing)
+
+Migraciones `20261226172402_phase4_inventory_billing` (schema) + `20261226172502_phase4_rls` (su par RLS: `ENABLE`+`FORCE` + policy `tenant_isolation` fail-closed + `GRANT`s a `app_user` para las tablas nuevas, mismo patrón que las fases previas). Enums nuevos: `PaymentKind (MEMBERSHIP|PRODUCT)` e `InvoiceStatus (PENDING|ISSUED|FAILED|VOIDED)`. Modelos nuevos (tenant-scoped, RLS):
+
+- **Product** — catálogo: `name`, `price Decimal(10,2)`, `stock Int`, `lowStockThreshold Int @default(0)`, `isActive`. `@@unique([tenantId, name])`, índices `(tenantId)`, `(tenantId, isActive)`. Eliminar = **desactivar** (soft-delete): un producto con ventas se preserva (`ProductSaleItem.product` con `onDelete: Restrict`).
+- **ProductSale** — contenedor de la venta, **1:1 con el `Payment`** que la cobra (`paymentId @unique`); el dinero/arqueo/recibo/anulación los lleva el `Payment` (reutiliza toda la caja de Fase 2). Relación `items`.
+- **ProductSaleItem** — línea de venta con **snapshot**: `productId`, `productName`, `quantity`, `unitPrice Decimal(10,2)`, `lineTotal Decimal(10,2)`. Índice `(tenantId, productId)` para "más vendidos".
+- **Invoice** — boleta electrónica (**outbox + bitácora**), **1:1 con `Payment`** (`paymentId @unique`): `status InvoiceStatus`, `series?`, `number?` (`@@unique([tenantId, series, number])` → correlativo sin duplicados), `clientDocumentType?`/`clientDocument?`/`clientName?` (snapshot del receptor), `total Decimal(10,2)`, `providerInvoiceId?`, `cdr Json?`, `error?`, `issuedAt?`. Índices `(tenantId, status)`, `(tenantId, createdAt)`.
+
+Cambios a modelos existentes: **Payment** gana `kind PaymentKind @default(MEMBERSHIP)` (discrimina membresía vs. venta sin joins, para el split de ingresos de §13) y las relaciones inversas `productSale`/`invoice`. **TenantSettings** se extiende con los flags de módulo (`inventoryEnabled`, `billingEnabled`, por defecto `false`) y la config de facturación (`billingRuc?`, `billingLegalName?`, `billingSeries? @default("B001")`, `billingNextNumber Int @default(1)` contador del correlativo, `billingOseBaseUrl?`, `billingOseToken?`). El `billingOseToken` se guarda **cifrado at-rest** (mismo `SecretCipherService` que WhatsApp) y **nunca** sale por la API (la _view_ solo expone `oseConfigured: boolean`).
+
 ---
 
 ## 3. Multi-tenancy — Row-level security (RLS)
@@ -261,13 +272,15 @@ Cola de trabajos que usa PostgreSQL como backend. Sin Redis.
 
 ### Scheduled jobs
 
-| Job                      | Queue / cron (TZ Lima)                  | Description                                                                |
-| ------------------------ | --------------------------------------- | -------------------------------------------------------------------------- |
-| Membership normalization | `membership-expiration` · `0 6 * * *`   | Marca `EXPIRED` pasada la gracia y **reanuda** congelamientos vencidos     |
-| Expiration reminders     | `expiration-reminders` · `0 8 * * *`    | Encola recordatorios para las membresías que caen en un offset hoy (dedup) |
-| WhatsApp send (worker)   | `whatsapp-send` (work queue)            | Consume el outbox y entrega vía el provider; retries nativos de pg-boss    |
-| Outbox sweep             | `whatsapp-outbox-sweep` · `*/5 * * * *` | Reencola `PENDING` atascados (fallo de publicación tras el commit)         |
-| Database backup          | Diario 00:00 AM (Lima)                  | pg_dump a Cloudflare R2 (Fase 5)                                           |
+| Job                      | Queue / cron (TZ Lima)                  | Description                                                                    |
+| ------------------------ | --------------------------------------- | ------------------------------------------------------------------------------ |
+| Membership normalization | `membership-expiration` · `0 6 * * *`   | Marca `EXPIRED` pasada la gracia y **reanuda** congelamientos vencidos         |
+| Expiration reminders     | `expiration-reminders` · `0 8 * * *`    | Encola recordatorios para las membresías que caen en un offset hoy (dedup)     |
+| WhatsApp send (worker)   | `whatsapp-send` (work queue)            | Consume el outbox y entrega vía el provider; retries nativos de pg-boss        |
+| Outbox sweep             | `whatsapp-outbox-sweep` · `*/5 * * * *` | Reencola `PENDING` atascados (fallo de publicación tras el commit)             |
+| Invoice issue (worker)   | `invoice-issue` (work queue)            | Emite la boleta del outbox vía `InvoiceProvider`; retries con backoff (Fase 4) |
+| Invoice outbox sweep     | `invoice-outbox-sweep` · `*/5 * * * *`  | Reencola boletas `PENDING` atascadas tras el commit (Fase 4)                   |
+| Database backup          | Diario 00:00 AM (Lima)                  | pg_dump a Cloudflare R2 (Fase 5)                                               |
 
 ---
 
@@ -306,10 +319,19 @@ Integración con operador OSE para boleta electrónica. Módulo activable por gy
 
 ### Implementation pattern
 
-- Interface abstracta `InvoiceProvider` con métodos: `emitBoleta()`, `voidBoleta()`, `getStatus()`.
-- Implementación concreta inyectada vía NestJS DI (intercambiable por proveedor OSE).
-- Cada tenant que activa facturación almacena credenciales del OSE en su configuración.
-- pg-boss maneja retries en caso de fallo del OSE.
+- Interface abstracta `InvoiceProvider` (`emitBoleta()`), con dos implementaciones inyectadas por DI (mismo patrón que `WhatsAppProvider`, §11): `OseInvoiceProvider` (llamada REST real al OSE, con `AbortController` + timeout y header `Idempotency-Key`; se finaliza en **Fase 5**) y `LogInvoiceProvider` (mock local que simula la aceptación con CDR ficticio, sin red). `BillingService` elige según la config del tenant (`billingOseToken` presente → OSE; si no → log). **En Fase 4 todo corre en modo log** (sin credenciales reales).
+- **Construcción pura del payload SUNAT** (`boleta-format.ts`, test-first): emisor (RUC, razón social), serie-número, receptor (documento), ítems y totales con IGV. Verifica el "formato SUNAT correcto" exigido por el plan.
+- Cada tenant que activa facturación almacena su config del OSE en `TenantSettings` (§2): RUC, razón social, serie, URL base y **token cifrado at-rest** (`OSE_API_BASE_URL` es el default de entorno cuando el tenant no fija uno). El token nunca sale por la API.
+
+**Patrón OUTBOX + resiliencia (requisito: el OSE nunca afecta al negocio).** La boleta está **desacoplada** del cobro/venta:
+
+- **Encolado en la misma transacción.** Al cobrar/vender se crea un `Invoice` `PENDING` dentro de la **misma transacción** del pago (si la facturación está activa y el cliente tiene documento; si no, **recibo interno** y listo). El job de emisión se publica **tras el commit**: un OSE caído/lento no bloquea la caja ni el stock.
+- **Reintentos con backoff.** El worker `invoice-issue` usa los reintentos nativos de pg-boss: 5 intentos con **retardo exponencial** (10→20→40→80→160 s). Agotados, el `Invoice` queda `FAILED` con el `error` capturado (visible y **reencolable** a mano desde la UI, `billing.invoices.retry`).
+- **Idempotencia anti-doble-emisión.** `issue()` no hace nada si la boleta ya está `ISSUED`/`VOIDED`; se envía una **clave de idempotencia** derivada del `paymentId` al OSE y se guarda `providerInvoiceId`, de modo que un reintento tras un timeout no emita dos veces.
+- **Integridad del correlativo SUNAT.** La **serie-número** se reserva de forma **atómica** (incremento de `billingNextNumber` por tenant) **al emitir con éxito**, dentro de la misma transacción que la llamada al OSE: si el OSE falla, la transacción revierte la reserva y pg-boss reintenta, **sin huecos ni duplicados**.
+- **Barredor (sweeper).** El cron `invoice-outbox-sweep` (cada 5 min) reencola `Invoice` `PENDING` cuya publicación falló tras el commit (espejo del `whatsapp-outbox-sweep`).
+- **Timeout + circuit-breaker.** La llamada al OSE usa `AbortController` con timeout (15 s) para no retener el worker. El circuit-breaker fino es hardening de **Fase 5**.
+- **Anulación.** Anular una venta con boleta aún `PENDING`/`FAILED` la pasa a `VOIDED` (el worker ya no la emite). Si la boleta ya fue `ISSUED`, la baja ante SUNAT (nota de crédito/comunicación de baja) queda para una fase posterior.
 
 ---
 
@@ -333,7 +355,7 @@ Dos librerías especializadas: ExcelJS para `.xlsx` y PDFKit para PDF.
 | Cash register | Excel, CSV, PDF | Apertura, ingresos, egresos, saldo de cierre      |
 | Inventory     | Excel, CSV, PDF | Niveles de stock, ventas, alertas (Fase 4)        |
 
-**Entrega vía tRPC (base64).** Para mantener "API 100% tRPC" (§7), la exportación es una **mutación** tRPC que genera el archivo en memoria (`Buffer`) y lo devuelve como **base64** + metadatos (nombre, mime); el front decodifica y dispara la descarga (`atob → Blob → ancla`). No se añade superficie REST. La lógica de agregación vive en `report-calcs.ts` (pura, test-first); el dashboard omite los KPIs financieros (ingresos, caja) cuando el rol no tiene `report:financial`, y "ventas de productos" queda oculto hasta que el módulo Inventory (Fase 4) esté activo.
+**Entrega vía tRPC (base64).** Para mantener "API 100% tRPC" (§7), la exportación es una **mutación** tRPC que genera el archivo en memoria (`Buffer`) y lo devuelve como **base64** + metadatos (nombre, mime); el front decodifica y dispara la descarga (`atob → Blob → ancla`). No se añade superficie REST. La lógica de agregación vive en `report-calcs.ts` (pura, test-first); el dashboard omite los KPIs financieros (ingresos, caja) cuando el rol no tiene `report:financial`. **Fase 4:** el KPI "ventas de productos del día" aparece cuando el módulo Inventory está activo (antes oculto); el reporte de **Ingresos** separa `byKind` (membresías vs. productos) usando `Payment.kind`, y el nuevo reporte **Inventory** (`report:read`) agrega niveles de stock con alerta de stock bajo y los productos más vendidos (la columna de ingresos por producto es financiera, `report:financial`).
 
 **Rango de fechas en hora de Lima.** El filtro de rango (`reportRangeSchema`) recibe fechas-calendario `YYYY-MM-DD` (date-only); `ReportsService.resolveRange` las resuelve a instantes UTC que delimitan el **día calendario de Lima** (`limaDayStartUtc`/`limaDayEndUtc`, este último el último milisegundo del día, inclusive para `lte`). Sin rango, el default son los últimos 30 días de Lima. Así el reporte no depende de la zona del navegador y es coherente con el "hoy/este mes" del dashboard y con el resto del sistema. Los timestamps que se muestran en los exportes (p. ej. apertura/cierre de caja) se formatean también en Lima (`toLimaMinute`).
 
@@ -424,7 +446,8 @@ Toda operación que consume la SPA pasa por un procedimiento base de tRPC, nunca
 - **RLS es el backstop a nivel de datos** (aislamiento por tenant), independiente del chequeo de permisos.
 - **Frontend:** los guards `beforeLoad` de TanStack Router replican el chequeo (redirigen ante 401 y ocultan/bloquean pantallas por rol, incluso por URL directa). El servidor siempre revalida: el guard del front es solo UX.
 - **Acciones de Fase 2:** `cash:read/open/close` (owner/admin/recepción), `cash:expense` (**solo owner/admin**), `payment:read/collect` (owner/admin/recepción), `payment:void` (**solo owner/admin**, anulación auditada), `access:read/checkin` (owner/admin/recepción) y `attendance:read` (owner/admin/recepción: listas de seguimiento y estadísticas). El descuento en el cobro reutiliza `membership:discount` (owner/admin). Recepción opera la caja de su turno y cobra, pero no registra egresos ni anula pagos.
-- **Acciones de Fase 3:** `report:read` (owner/admin/recepción: reportes operativos y dashboard), `report:financial` (**solo owner/admin**: ingresos y caja; recepción no ve reportes financieros, producto §6), `report:export` (**solo owner/admin**; la exportación de un reporte financiero revalida además `report:financial`; recepción no exporta, por lo que el frontend oculta los botones de descarga), `communication:read` (owner/admin/recepción: lista de contacto, seguimiento y `wa.me`; el contacto manual por `wa.me` lo abre el navegador, sin acción de envío en el servidor), `settings:read` (owner/admin) y `settings:update` (**solo owner**: configuración de WhatsApp del tenant).
+- **Acciones de Fase 3:** `report:read` (owner/admin/recepción: reportes operativos y dashboard), `report:financial` (**solo owner/admin**: ingresos y caja; recepción no ve reportes financieros, producto §6), `report:export` (**solo owner/admin**; la exportación de un reporte financiero revalida además `report:financial`; recepción no exporta, por lo que el frontend oculta los botones de descarga), `communication:read` (owner/admin/recepción: lista de contacto, seguimiento y `wa.me`; el contacto manual por `wa.me` lo abre el navegador, sin acción de envío en el servidor), `settings:read` (owner/admin) y `settings:update` (**solo owner**: configuración de WhatsApp del tenant; en Fase 4 también la activación de módulos y la config del OSE).
+- **Acciones de Fase 4 (módulos opcionales):** `product:read` y `product:sell` (owner/admin/recepción: ver catálogo y vender en caja), `product:create`/`product:update` (**solo owner/admin**: gestión del catálogo), `product:delete` (**solo owner**: eliminar = desactivar, preservando historial), `billing:read` (**solo owner/admin**: ver boletas emitidas y reintentar una fallida). La activación de módulos (`platform.modules.active` es `protectedProcedure`, para el gating de nav de cualquier rol; `platform.modules.update` exige `settings:update`) y la config del OSE reutilizan `settings:update` (solo owner). **Gating por módulo:** además del RBAC, los servicios de Inventory/Billing exigen el módulo activo (`ModulesService.requireEnabled` → `PRECONDITION_FAILED`); un módulo desactivado no opera ni aparece en la UI (el front lo oculta en nav y rutas con `useActiveModules`, y el servidor revalida).
 
 ### OWASP top 10 coverage
 

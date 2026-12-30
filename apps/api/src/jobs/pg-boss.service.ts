@@ -80,13 +80,22 @@ export class PgBossService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Publica un job en una cola (best-effort). `singletonKey` deduplica jobs activos
-   * con la misma clave (p. ej. el id del mensaje del outbox). No-op si está
-   * deshabilitado; los errores se tragan (el barredor reintenta).
+   * con la misma clave (p. ej. el id del mensaje del outbox). `options` permite fijar
+   * reintentos con backoff (`retryLimit`/`retryDelay`/`retryBackoff`) por job. No-op
+   * si está deshabilitado; los errores se tragan (el barredor reintenta).
    */
-  async publish(name: string, data: object, singletonKey?: string): Promise<void> {
+  async publish(
+    name: string,
+    data: object,
+    singletonKey?: string,
+    options?: PgBoss.SendOptions,
+  ): Promise<void> {
     if (!this.boss) return;
     try {
-      await this.boss.send(name, data, singletonKey ? { singletonKey } : {});
+      await this.boss.send(name, data, {
+        ...(options ?? {}),
+        ...(singletonKey ? { singletonKey } : {}),
+      });
     } catch (error) {
       this.logger.warn(`No se pudo publicar en "${name}": ${String(error)}`);
     }
