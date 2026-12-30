@@ -10,6 +10,7 @@ import {
   registerExpenseSchema,
 } from '@crm-gym/shared';
 import { Ban, DoorClosed, DoorOpen, Minus } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -226,9 +227,9 @@ function PaymentsTable({ payments }: { payments: CashPayment[] }) {
                     <td className="px-3 py-2">{formatCurrency(payment.amount)}</td>
                     <td className="px-3 py-2">
                       {payment.status === 'VOIDED' ? (
-                        <span className="text-[var(--color-muted-foreground)]">Anulado</span>
+                        <Badge variant="muted">Anulado</Badge>
                       ) : (
-                        'Registrado'
+                        <Badge variant="success">Registrado</Badge>
                       )}
                     </td>
                     {canVoidAny && (
@@ -516,8 +517,12 @@ function VoidMovementButton({ payment }: { payment: CashPayment }) {
   } = useForm({ resolver: zodResolver(voidReasonSchema), defaultValues: { reason: '' } });
 
   const onSuccess = async () => {
-    await utils.cash.current.invalidate();
-    if (isProductSale) await utils.inventory.products.list.invalidate();
+    await Promise.all([
+      utils.cash.current.invalidate(),
+      isProductSale ? utils.inventory.products.list.invalidate() : Promise.resolve(),
+      // La anulación puede cancelar una boleta (PENDING/FAILED → VOIDED): refresca Facturación.
+      utils.billing.invoices.list.invalidate(),
+    ]);
     toast.success(isProductSale ? 'Venta anulada.' : 'Pago anulado.');
     setOpen(false);
     reset();

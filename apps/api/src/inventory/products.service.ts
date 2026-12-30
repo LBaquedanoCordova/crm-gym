@@ -21,7 +21,10 @@ export class ProductsService {
     private readonly modules: ModulesService,
   ) {}
 
-  list(tenantId: string): Promise<Product[]> {
+  async list(tenantId: string): Promise<Product[]> {
+    // Lectura gateada por módulo (defensa en profundidad): con Inventario apagado la API
+    // no devuelve el catálogo, aunque el RBAC del rol lo permita.
+    await this.modules.requireEnabled(tenantId, 'inventory');
     return this.prisma.db.product.findMany({
       where: { tenantId },
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
@@ -31,10 +34,39 @@ export class ProductsService {
     });
   }
 
+  /**
+   * Alta de producto. Si ya existe uno DESACTIVADO con el mismo nombre, lo REACTIVA y
+   * actualiza precio/stock/umbral (preserva el historial de ventas: una sola fila por
+   * nombre). Si existe uno ACTIVO con el mismo nombre, es conflicto.
+   */
   async create(tenantId: string, userId: string, input: CreateProductInput): Promise<Product> {
     await this.modules.requireEnabled(tenantId, 'inventory');
     try {
       return await this.prisma.withTenant(tenantId, async (tx) => {
+        const existing = await tx.product.findFirst({ where: { tenantId, name: input.name } });
+        if (existing && !existing.isActive) {
+          const product = await tx.product.update({
+            where: { id: existing.id },
+            data: {
+              price: new Prisma.Decimal(input.price),
+              stock: input.stock,
+              lowStockThreshold: input.lowStockThreshold,
+              isActive: true,
+            },
+          });
+          await this.audit.record(
+            {
+              action: 'product.reactivate',
+              entity: 'product',
+              entityId: product.id,
+              userId,
+              metadata: { name: input.name, stock: input.stock },
+            },
+            tx,
+          );
+          return product;
+        }
+
         const product = await tx.product.create({
           data: {
             tenantId,
@@ -52,7 +84,7 @@ export class ProductsService {
         return product;
       });
     } catch (error) {
-      throw this.translate(error, 'Ya existe un producto con ese nombre.');
+      throw this.translate(error, 'Ya existe un producto activo con ese nombre.');
     }
   }
 
@@ -66,7 +98,8 @@ export class ProductsService {
           data: {
             name: input.name,
             price: new Prisma.Decimal(input.price),
-            stock: input.stock,
+            // El stock NO se toca aquí (ver updateProductSchema): se mueve por adjustStock
+            // o por venta/anulación, siempre auditado.
             lowStockThreshold: input.lowStockThreshold,
             isActive: input.isActive,
           },
@@ -86,9 +119,10 @@ export class ProductsService {
   async adjustStock(tenantId: string, userId: string, input: AdjustStockInput): Promise<Product> {
     await this.modules.requireEnabled(tenantId, 'inventory');
     const current = await this.ensureExists(tenantId, input.id);
-    let nextStock: number;
+    // Validación temprana con el valor leído (mensaje claro); el guard autoritativo es el
+    // predicado atómico de abajo.
     try {
-      nextStock = resolveAdjustedStock(input.mode, current.stock, input.quantity);
+      resolveAdjustedStock(input.mode, current.stock, input.quantity);
     } catch (error) {
       if (error instanceof InventoryRuleError) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
@@ -96,10 +130,29 @@ export class ProductsService {
       throw error;
     }
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const product = await tx.product.update({
-        where: { id: input.id },
-        data: { stock: nextStock },
-      });
+      let product: Product;
+      if (input.mode === 'ADD') {
+        // Incremento ATÓMICO anti-carrera: el predicado `stock >= -quantity` (cuando el
+        // delta es negativo) evita dejar el stock negativo, y dos ajustes ADD concurrentes
+        // se suman (antes el read-modify-write perdía uno: +5 y +5 sobre 10 daban 15).
+        const res = await tx.product.updateMany({
+          where: { id: input.id, tenantId, stock: { gte: Math.max(0, -input.quantity) } },
+          data: { stock: { increment: input.quantity } },
+        });
+        if (res.count !== 1) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'El ajuste dejaría el stock en negativo.',
+          });
+        }
+        product = await tx.product.findUniqueOrThrow({ where: { id: input.id } });
+      } else {
+        // SET fija el valor absoluto (last-write-wins, aceptable para una corrección manual).
+        product = await tx.product.update({
+          where: { id: input.id },
+          data: { stock: input.quantity },
+        });
+      }
       await this.audit.record(
         {
           action: 'product.adjustStock',
@@ -110,7 +163,7 @@ export class ProductsService {
             mode: input.mode,
             quantity: input.quantity,
             from: current.stock,
-            to: nextStock,
+            to: product.stock,
             reason: input.reason ?? null,
           },
         },

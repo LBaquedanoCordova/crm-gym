@@ -104,4 +104,109 @@ describe('RLS · aislamiento multi-tenant + Unit of Work (integración)', () => 
     );
     expect(logs).toHaveLength(0);
   });
+
+  // Fase 4 añadió tablas hijas (products, product_sales, product_sale_items,
+  // invoices) y tenant_settings. RLS debe aislarlas igual que las de fases
+  // previas. Se siembra la cadena completa del tenant B con el cliente owner
+  // (BYPASSRLS) y se verifica que el tenant A, sujeto a RLS, no las vea.
+  describe('tablas de Fase 4 (inventario + facturación + settings)', () => {
+    let productBId: string;
+    let saleItemBId: string;
+    let invoiceBId: string;
+
+    beforeAll(async () => {
+      await owner.tenantSettings.upsert({
+        where: { tenantId: tenantBId },
+        create: { tenantId: tenantBId, receiptNextNumber: 7, billingNextNumber: 3 },
+        update: { receiptNextNumber: 7 },
+      });
+      const product = await owner.product.create({
+        data: { tenantId: tenantBId, name: 'B-only product', price: 10, stock: 5 },
+      });
+      productBId = product.id;
+      const cash = await owner.cashRegisterSession.create({
+        data: { tenantId: tenantBId, openingAmount: 0, openedById: userBId },
+      });
+      const payment = await owner.payment.create({
+        data: {
+          tenantId: tenantBId,
+          cashSessionId: cash.id,
+          amount: 10,
+          method: 'CASH',
+          kind: 'PRODUCT',
+          receiptNumber: 7,
+        },
+      });
+      const sale = await owner.productSale.create({
+        data: { tenantId: tenantBId, paymentId: payment.id },
+      });
+      const item = await owner.productSaleItem.create({
+        data: {
+          tenantId: tenantBId,
+          saleId: sale.id,
+          productId: product.id,
+          productName: 'B-only product',
+          quantity: 1,
+          unitPrice: 10,
+          lineTotal: 10,
+        },
+      });
+      saleItemBId = item.id;
+      const invoice = await owner.invoice.create({
+        data: { tenantId: tenantBId, paymentId: payment.id, total: 10 },
+      });
+      invoiceBId = invoice.id;
+    });
+
+    it('el tenant A no ve productos del tenant B', async () => {
+      const all = await runWithTenant(tenantAId, () => prisma.db.product.findMany());
+      expect(all).toHaveLength(0);
+      const byId = await runWithTenant(tenantAId, () =>
+        prisma.db.product.findUnique({ where: { id: productBId } }),
+      );
+      expect(byId).toBeNull();
+    });
+
+    it('el tenant A no ve líneas de venta del tenant B', async () => {
+      const all = await runWithTenant(tenantAId, () => prisma.db.productSaleItem.findMany());
+      expect(all).toHaveLength(0);
+      const byId = await runWithTenant(tenantAId, () =>
+        prisma.db.productSaleItem.findUnique({ where: { id: saleItemBId } }),
+      );
+      expect(byId).toBeNull();
+    });
+
+    it('el tenant A no ve boletas del tenant B', async () => {
+      const all = await runWithTenant(tenantAId, () => prisma.db.invoice.findMany());
+      expect(all).toHaveLength(0);
+      const byId = await runWithTenant(tenantAId, () =>
+        prisma.db.invoice.findUnique({ where: { id: invoiceBId } }),
+      );
+      expect(byId).toBeNull();
+    });
+
+    it('el tenant A no ve el tenant_settings del tenant B', async () => {
+      const found = await runWithTenant(tenantAId, () =>
+        prisma.db.tenantSettings.findUnique({ where: { tenantId: tenantBId } }),
+      );
+      expect(found).toBeNull();
+    });
+
+    it('sin contexto de tenant, las tablas de Fase 4 no devuelven filas', async () => {
+      expect(await prisma.db.product.findMany()).toHaveLength(0);
+      expect(await prisma.db.productSaleItem.findMany()).toHaveLength(0);
+      expect(await prisma.db.invoice.findMany()).toHaveLength(0);
+      expect(await prisma.db.tenantSettings.findMany()).toHaveLength(0);
+    });
+
+    it('WITH CHECK impide crear un producto en otro tenant', async () => {
+      await expect(
+        runWithTenant(tenantAId, () =>
+          prisma.db.product.create({
+            data: { tenantId: tenantBId, name: `x-${randomUUID()}`, price: 1, stock: 0 },
+          }),
+        ),
+      ).rejects.toBeDefined();
+    });
+  });
 });

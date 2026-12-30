@@ -427,6 +427,21 @@ Detalle técnico en `docs/arquitectura-tecnica.md` (§2, §10, §11, §13, §17)
 - **Invariante de RUC también en el alta (onboarding/seed).** `createTenantBaseData` podía nacer con `billingEnabled=true` y `billingRuc=null` (vía `onboard.ts --modules=billing` sin `--ruc`), violando la regla única que el servidor ya exigía en `billing.updateConfig` y `platform.modules.update`. Ahora el alta **lanza** si se pide el módulo `billing` sin un RUC de 11 dígitos, y el CLI lo verifica antes de tocar la BD. Integración nueva en `modules.integration-spec` (sin RUC lanza y no crea; con RUC crea y persiste).
 - **Endurecimientos (sin cambio de contrato).** `products.service.list` y el `topProducts` del reporte de inventario acotan filas con `take` defensivo (regla "always LIMIT" de `database-design`). El reintento de boleta pasó a una acción RBAC dedicada **`billing:retry`** (owner/admin), separando la mutación de la lectura (`billing:read`), cubierta en la matriz de permisos.
 
+**Refinamientos de cierre (2026-12-29) — auditoría línea a línea, sin deuda hacia Fase 5:**
+
+- **Concurrencia y resiliencia (backend).** La emisión de boleta dejó de retener el lock de `tenant_settings` durante la llamada al OSE (reserva/persistencia del correlativo en tx corta → OSE fuera de tx → `ISSUED` por compare-and-set); la anulación de venta/cobro es idempotente por compare-and-set sobre `status` (una doble anulación concurrente ya no restaura stock dos veces) y bloquea si la boleta está `ISSUED`; `issueDate` se fecha en día calendario de Lima; `adjustStock ADD` es atómico (`increment` con guard, sin _lost update_). Detalle en `arquitectura-tecnica.md §2`.
+- **Gating de módulo coherente.** Las lecturas de Inventario/Facturación exigen el módulo activo (defensa en profundidad); la configuración, el reintento y la **anulación** quedan sin gate (corregir datos históricos siempre es posible). El alta de un producto con nombre de uno desactivado **reactiva** la fila (una sola fila por nombre; sin migración nueva).
+- **Pruebas que demuestran el comportamiento.** Integración nueva: reporte de inventario (orden de más vendidos, excluye anuladas, `lowStock`), venta→boleta con Billing ON, **concurrencia real** (dos ventas de la última unidad → exactamente una gana, stock nunca negativo; dos cobros → recibos consecutivos sin `P2002`), doble anulación restaura stock una vez, gating y anulación con módulo apagado, reactivación por nombre, y **aislamiento RLS cross-tenant** de las tablas de Fase 4 (`products`, `product_sale_items`, `invoices`, `tenant_settings`). Unidad nueva: resiliencia del outbox (política de backoff y barredor de `PENDING`) y UI del diálogo de venta (tope por stock, total, copy boleta/recibo). E2E robustecido (selección por `aria-label`, no por índice de columna; limpia el producto que crea).
+- **CI con gate de cobertura por archivo.** El job `unit` corre `test:cov` con umbrales **por archivo** sobre la lógica pura (reglas de membresía, formato de boleta, plantillas, cifrado, resiliencia del outbox); la lógica de servicios se cubre por integración, por lo que no se fija un umbral global (sería engañoso).
+
+**Diferido a Fase 5 (rastreado, NO es deuda de Fase 4):**
+
+- **OSE real.** `OseInvoiceProvider` corre en **modo log**; las credenciales de producción, el cliente HTTP real y sus tests van en Fase 5 (ya contemplado en el alcance de Fase 5).
+- **Nota de crédito.** Dar de baja ante SUNAT una boleta ya `ISSUED` (hoy la anulación queda bloqueada para boletas emitidas).
+- **Build de producción del web** (`Dockerfile` estático/nginx) y `docker-compose.prod` (parte del deploy de Fase 5).
+- **Aritmética de dinero end-to-end con `Prisma.Decimal`** (hoy `Number()` + `round2`, correcto a la escala de un gimnasio).
+- **Ledger `StockMovement`** (hoy stock mutable + auditoría del delta en JSON — decisión documentada).
+
 ---
 
 ### Fase 5: Deploy + Production

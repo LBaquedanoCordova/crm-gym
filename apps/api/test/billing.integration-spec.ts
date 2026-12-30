@@ -147,7 +147,7 @@ describe('Billing (integración)', () => {
     expect(again.number).toBe(invoice.number);
   });
 
-  it('un fallo del OSE deja la boleta FAILED, relanza para reintento y no consume correlativo', async () => {
+  it('un fallo del OSE deja la boleta FAILED con su número reservado y relanza para reintento', async () => {
     const before = await owner.tenantSettings.findUniqueOrThrow({ where: { tenantId } });
     stub.mode = 'fail';
     const invoiceId = await makePendingInvoice(50);
@@ -159,13 +159,14 @@ describe('Billing (integración)', () => {
     );
     expect(invoice.status).toBe('FAILED');
     expect(invoice.error).toContain('OSE');
-    expect(invoice.number).toBeNull();
-    // La reserva del correlativo revirtió con la transacción (sin hueco).
+    // El número se reserva en la boleta ANTES de llamar al OSE (fuera de la tx): el
+    // reintento reusa el mismo número ya enviado, sin descuadre con SUNAT ni hueco.
+    expect(invoice.number).toBe(2);
     const after = await owner.tenantSettings.findUniqueOrThrow({ where: { tenantId } });
-    expect(after.billingNextNumber).toBe(before.billingNextNumber);
+    expect(after.billingNextNumber).toBe(before.billingNextNumber + 1);
   });
 
-  it('al recuperarse el OSE, reintentar emite con el siguiente número sin huecos (B001-2)', async () => {
+  it('al recuperarse el OSE, reintentar emite reusando el MISMO número reservado sin huecos (B001-2)', async () => {
     const failed = await runWithTenant(tenantId, () =>
       prisma.db.invoice.findFirstOrThrow({ where: { tenantId, status: 'FAILED' } }),
     );

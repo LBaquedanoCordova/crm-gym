@@ -275,6 +275,154 @@ describe('Inventory (integración)', () => {
     await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 0 }));
   });
 
+  it('vender con Billing activo encola una boleta PENDING para el pago', async () => {
+    // Activa Billing (con RUC) solo para este caso; se apaga al final.
+    await owner.tenantSettings.update({
+      where: { tenantId },
+      data: { billingEnabled: true, billingRuc: '20123456789', billingSeries: 'B001' },
+    });
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const productId = await createProduct('Pre-entreno', { price: 40, stock: 5 });
+    const clientId = await newClientWithDoc();
+    const receipt = await runWithTenant(tenantId, () =>
+      sales.sell(tenantId, userId, {
+        clientId,
+        items: [{ productId, quantity: 1 }],
+        method: 'CASH',
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    expect(receipt.invoiceQueued).toBe(true);
+    const invoice = await runWithTenant(tenantId, () =>
+      prisma.db.invoice.findFirstOrThrow({ where: { tenantId, paymentId: receipt.paymentId } }),
+    );
+    expect(invoice.status).toBe('PENDING');
+    expect(invoice.clientDocument).not.toBeNull();
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 40 }));
+    await owner.tenantSettings.update({ where: { tenantId }, data: { billingEnabled: false } });
+  });
+
+  it('dos ventas concurrentes de la última unidad: solo una gana, el stock nunca queda negativo', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const productId = await createProduct('Última unidad', { price: 10, stock: 1 });
+    const sell = () =>
+      runWithTenant(tenantId, () =>
+        sales.sell(tenantId, userId, {
+          items: [{ productId, quantity: 1 }],
+          method: 'CASH',
+          idempotencyKey: randomUUID(),
+        }),
+      );
+    const results = await Promise.allSettled([sell(), sell()]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const product = await runWithTenant(tenantId, () =>
+      prisma.db.product.findUniqueOrThrow({ where: { id: productId } }),
+    );
+    expect(product.stock).toBe(0);
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 10 }));
+  });
+
+  it('dos ventas concurrentes reservan recibos distintos sin colisión (contador atómico)', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const a = await createProduct('Concurrente A', { price: 5, stock: 10 });
+    const b = await createProduct('Concurrente B', { price: 7, stock: 10 });
+    const sell = (productId: string) =>
+      runWithTenant(tenantId, () =>
+        sales.sell(tenantId, userId, {
+          items: [{ productId, quantity: 1 }],
+          method: 'CASH',
+          idempotencyKey: randomUUID(),
+        }),
+      );
+    const [r1, r2] = await Promise.all([sell(a), sell(b)]);
+    expect(r1.receiptNumber).not.toBe(r2.receiptNumber);
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 12 }));
+  });
+
+  it('doble anulación concurrente de una venta restaura el stock una sola vez', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const productId = await createProduct('Doble anulación', { price: 10, stock: 10 });
+    const receipt = await runWithTenant(tenantId, () =>
+      sales.sell(tenantId, userId, {
+        items: [{ productId, quantity: 3 }],
+        method: 'CASH',
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    const voidOnce = () =>
+      runWithTenant(tenantId, () =>
+        sales.void(tenantId, userId, { paymentId: receipt.paymentId, reason: 'Error de cobro' }),
+      );
+    const results = await Promise.allSettled([voidOnce(), voidOnce()]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const product = await runWithTenant(tenantId, () =>
+      prisma.db.product.findUniqueOrThrow({ where: { id: productId } }),
+    );
+    expect(product.stock).toBe(10); // 10 − 3 + 3: restaurado UNA sola vez
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 0 }));
+  });
+
+  it('con el módulo desactivado, vender falla PRECONDITION_FAILED', async () => {
+    const off = await createTenantWithUser(owner, { slugPrefix: 'inv-sell-off' });
+    createdTenants.push(off.tenantId);
+    await expect(
+      runWithTenant(off.tenantId, () =>
+        sales.sell(off.tenantId, off.userId, {
+          items: [{ productId: randomUUID(), quantity: 1 }],
+          method: 'CASH',
+          idempotencyKey: randomUUID(),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  });
+
+  it('anular una venta sigue permitido aunque el módulo se desactive (corrección de datos)', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const productId = await createProduct('A corregir', { price: 10, stock: 5 });
+    const receipt = await runWithTenant(tenantId, () =>
+      sales.sell(tenantId, userId, {
+        items: [{ productId, quantity: 2 }],
+        method: 'CASH',
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    // Apaga Inventario: la lectura se gatea, pero la corrección (void) debe seguir.
+    await runWithTenant(tenantId, () =>
+      modules.update(tenantId, userId, { inventoryEnabled: false, billingEnabled: false }),
+    );
+    await runWithTenant(tenantId, () =>
+      sales.void(tenantId, userId, { paymentId: receipt.paymentId, reason: 'Corrección' }),
+    );
+    const product = await runWithTenant(tenantId, () =>
+      prisma.db.product.findUniqueOrThrow({ where: { id: productId } }),
+    );
+    expect(product.stock).toBe(5);
+    // Reactiva para no afectar casos posteriores.
+    await runWithTenant(tenantId, () =>
+      modules.update(tenantId, userId, { inventoryEnabled: true, billingEnabled: false }),
+    );
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 0 }));
+  });
+
+  it('reactivar por nombre: crear un producto con el nombre de uno desactivado lo reactiva', async () => {
+    const id = await createProduct('Reactivable', { price: 10, stock: 8 });
+    await runWithTenant(tenantId, () => products.remove(tenantId, userId, id));
+    const recreated = await runWithTenant(tenantId, () =>
+      products.create(tenantId, userId, {
+        name: 'Reactivable',
+        price: 12,
+        stock: 20,
+        lowStockThreshold: 2,
+        isActive: true,
+      }),
+    );
+    // Misma fila (preserva historial), reactivada y con los datos nuevos.
+    expect(recreated.id).toBe(id);
+    expect(recreated.isActive).toBe(true);
+    expect(recreated.stock).toBe(20);
+    expect(Number(recreated.price)).toBe(12);
+  });
+
   it('RLS: otro tenant no ve los productos del primero', async () => {
     const other = await createTenantWithUser(owner, { slugPrefix: 'inv-x' });
     createdTenants.push(other.tenantId);

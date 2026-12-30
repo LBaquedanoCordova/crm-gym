@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JobsModule } from '../jobs/jobs.module.js';
+import { PlatformModule } from '../platform/platform.module.js';
 import { SecretCipherService } from '../common/crypto/secret-cipher.service.js';
 import { BillingJobs } from './billing.jobs.js';
 import { BillingRouter } from './billing.router.js';
@@ -13,7 +14,7 @@ import { LogInvoiceProvider, OseInvoiceProvider } from './invoice.provider.js';
  * (sin ciclo: Billing no depende de ellos).
  */
 @Module({
-  imports: [JobsModule],
+  imports: [JobsModule, PlatformModule],
   providers: [
     BillingService,
     BillingRouter,

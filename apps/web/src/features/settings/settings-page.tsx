@@ -37,7 +37,12 @@ function ModulesCard() {
 
   const update = trpc.platform.modules.update.useMutation({
     onSuccess: async () => {
-      await utils.platform.modules.active.invalidate();
+      // El estado de facturación (billingEnabled) también vive en la config: invalídala
+      // para que la tarjeta de abajo refleje el cambio de inmediato (fuente única).
+      await Promise.all([
+        utils.platform.modules.active.invalidate(),
+        utils.billing.config.get.invalidate(),
+      ]);
       toast.success('Módulos actualizados.');
     },
     onError: (error) => toast.error(error.message),
@@ -154,14 +159,20 @@ function BillingConfigCard() {
           <Skeleton className="h-64 w-full" />
         ) : (
           <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-[var(--color-input)]"
-                {...register('billingEnabled')}
-              />
-              Emitir boletas electrónicas al cobrar
-            </label>
+            {/*
+              La activación de la facturación se controla desde "Módulos opcionales"
+              (arriba) — fuente única de verdad. Aquí solo se configuran los datos del
+              emisor; `billingEnabled` viaja en el formulario con su valor guardado sin
+              exponer un segundo control que pueda contradecir al toggle.
+            */}
+            <p
+              className="rounded-md border border-[var(--color-border)] bg-[var(--color-muted)] p-3 text-xs text-[var(--color-muted-foreground)]"
+              role="status"
+            >
+              {data.billingEnabled
+                ? 'La facturación electrónica está activa. Puedes desactivarla en "Módulos opcionales".'
+                : 'La facturación está inactiva. Configura el RUC aquí y actívala en "Módulos opcionales".'}
+            </p>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="RUC del emisor" htmlFor="ruc" error={errors.ruc?.message}>

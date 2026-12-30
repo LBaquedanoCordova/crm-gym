@@ -31,13 +31,17 @@ async function ensureCashOpen(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Cobros del turno' })).toBeVisible();
 }
 
-/** Lee el stock actual de un producto desde la tabla de Inventario. */
+/**
+ * Lee el stock actual de un producto desde la tabla de Inventario. Ancla la celda
+ * por nombre de producto (`aria-label`), no por índice de columna: añadir o reordenar
+ * columnas no rompe el test, y el selector coincide con lo que anuncia un lector de
+ * pantalla.
+ */
 async function stockOf(page: Page, product: string): Promise<number> {
   await page.goto('/inventory');
-  const row = page.getByRole('row', { name: new RegExp(product) });
-  await expect(row).toBeVisible();
-  const text = (await row.getByRole('cell').nth(2).innerText()).trim();
-  return Number.parseInt(text, 10);
+  const cell = page.getByLabel(`Stock de ${product}`);
+  await expect(cell).toBeVisible();
+  return Number.parseInt((await cell.innerText()).trim(), 10);
 }
 
 test('owner ve el catálogo con alerta de stock bajo y crea un producto', async ({ page }) => {
@@ -58,6 +62,19 @@ test('owner ve el catálogo con alerta de stock bajo y crea un producto', async 
   await page.getByRole('button', { name: 'Crear producto' }).click();
 
   await expect(page.getByText(uniqueName)).toBeVisible();
+
+  // Limpieza: desactivar el producto recién creado para no acumular filas entre
+  // corridas (de paso cubre el flujo de baja desde el menú de acciones + confirmación).
+  await page.getByRole('button', { name: `Acciones de ${uniqueName}` }).click();
+  await page.getByRole('menuitem', { name: 'Desactivar' }).click();
+  const confirmDialog = page.getByRole('alertdialog');
+  await expect(
+    confirmDialog.getByRole('heading', { name: '¿Desactivar el producto?' }),
+  ).toBeVisible();
+  await confirmDialog.getByRole('button', { name: 'Desactivar' }).click();
+  await expect(
+    page.getByRole('row', { name: new RegExp(uniqueName) }).getByText('Inactivo'),
+  ).toBeVisible();
 });
 
 test('owner ve la pantalla de facturación con boletas', async ({ page }) => {

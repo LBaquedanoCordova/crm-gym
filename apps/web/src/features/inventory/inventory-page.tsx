@@ -43,7 +43,11 @@ export function InventoryPage() {
   const [toDeactivate, setToDeactivate] = useState<Product | null>(null);
   const [sellOpen, setSellOpen] = useState(false);
 
-  const { data, isLoading } = trpc.inventory.products.list.useQuery();
+  const { data, isLoading, error } = trpc.inventory.products.list.useQuery();
+  // Carga directa por URL con el módulo apagado: el servidor responde PRECONDITION_FAILED.
+  // En vez de una tabla vacía confusa, se muestra un aviso claro (defensa en profundidad:
+  // el nav ya oculta el enlace y el guard de ruta redirige cuando el cache está poblado).
+  const moduleOff = error?.data?.code === 'PRECONDITION_FAILED';
 
   const removeMutation = trpc.inventory.products.remove.useMutation({
     onSuccess: async () => {
@@ -74,7 +78,7 @@ export function InventoryPage() {
       header: 'Stock',
       cell: (c) => (
         <span className="flex items-center gap-2">
-          {c.row.original.stock}
+          <span aria-label={`Stock de ${c.row.original.name}`}>{c.row.original.stock}</span>
           {c.row.original.lowStock && <Badge variant="warning">Stock bajo</Badge>}
         </span>
       ),
@@ -153,13 +157,22 @@ export function InventoryPage() {
         }
       />
 
-      <DataTable
-        columns={columns}
-        data={data ?? []}
-        isLoading={isLoading}
-        caption="Catálogo de productos"
-        emptyMessage="Aún no hay productos. Crea el primero."
-      />
+      {moduleOff ? (
+        <p
+          role="alert"
+          className="rounded-md border border-[var(--color-border)] p-6 text-center text-sm text-[var(--color-muted-foreground)]"
+        >
+          El módulo Inventario no está activo para este negocio. Actívalo en Configuración.
+        </p>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={data ?? []}
+          isLoading={isLoading}
+          caption="Catálogo de productos"
+          emptyMessage="Aún no hay productos. Crea el primero."
+        />
+      )}
 
       <ProductForm open={formOpen} onOpenChange={setFormOpen} product={editing} />
       <AdjustStockDialog

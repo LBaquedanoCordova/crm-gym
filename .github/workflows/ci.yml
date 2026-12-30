@@ -60,7 +60,12 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           prisma-generate: 'true'
-      - run: pnpm test
+      # El paquete compartido debe estar compilado para que los tests lo resuelvan.
+      - run: pnpm build:shared
+      # API con gate de cobertura (umbrales POR ARCHIVO sobre la lógica pura; ver
+      # apps/api/vitest.config.ts). La lógica de servicios va por integración.
+      - run: pnpm --filter @crm-gym/api test:cov
+      - run: pnpm --filter @crm-gym/web test
       - run: pnpm build
 
   # ---- Integración: aislamiento multi-tenant por RLS + auth, contra Postgres real ----

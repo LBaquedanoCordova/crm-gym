@@ -366,6 +366,26 @@ describe('Payments/Cash (integración)', () => {
     await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 200 }));
   });
 
+  it('dos cobros concurrentes reservan recibos consecutivos sin colisión (contador atómico)', async () => {
+    await runWithTenant(tenantId, () => cash.open(tenantId, userId, { openingAmount: 0 }));
+    const c1 = await newClient();
+    const c2 = await newClient();
+    const collect = (clientId: string) =>
+      runWithTenant(tenantId, () =>
+        payments.collect(
+          tenantId,
+          userId,
+          { operation: 'ASSIGN', clientId, planId, method: 'CASH', idempotencyKey: randomUUID() },
+          false,
+        ),
+      );
+    const [a, b] = await Promise.all([collect(c1), collect(c2)]);
+    // Dos recibos distintos y consecutivos, sin P2002 por el índice único.
+    expect(a.receiptNumber).not.toBe(b.receiptNumber);
+    expect(Math.abs(a.receiptNumber - b.receiptNumber)).toBe(1);
+    await runWithTenant(tenantId, () => cash.close(tenantId, userId, { countedCashAmount: 200 }));
+  });
+
   /**
    * Fix A (Fase 4): la anulación de un cobro de MEMBRESÍA debe acompañar a su boleta,
    * con la misma simetría que la anulación de ventas. Tenant propio con Billing activo

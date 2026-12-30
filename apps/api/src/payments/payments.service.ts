@@ -275,16 +275,20 @@ export class PaymentsService {
     const reverted = payment.prevMembership ? 'renew' : payment.membershipId ? 'assign' : 'none';
 
     return this.prisma.withTenant(tenantId, async (tx) => {
-      const updated = await tx.payment.update({
-        where: { id: payment.id },
+      // Compare-and-set: solo anula si sigue COMPLETED (dos anulaciones concurrentes no
+      // revierten la membresía/boleta dos veces; ambas leían COMPLETED fuera de la tx).
+      const voided = await tx.payment.updateMany({
+        where: { id: payment.id, tenantId, status: 'COMPLETED' },
         data: {
           status: 'VOIDED',
           voidedById: userId,
           voidedAt: new Date(),
           voidReason: input.reason,
         },
-        include: PAYMENT_INCLUDE,
       });
+      if (voided.count !== 1) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'El pago ya está anulado.' });
+      }
 
       // Reversión simétrica al cobro atómico: deshacer la membresía que activó.
       if (payment.membershipId && payment.prevMembership) {
@@ -314,13 +318,21 @@ export class PaymentsService {
       }
 
       // Boleta aún no emitida (PENDING/FAILED): cancélala para que el worker no la
-      // emita (una boleta de un pago anulado sería incorrecta ante SUNAT). El caso
-      // ISSUED ya se bloqueó arriba. Espejo de sales.service.void.
+      // emita (una boleta de un pago anulado sería incorrecta ante SUNAT). Si el worker
+      // la emitió (ISSUED) entre el fast-fail y esta tx, el compare-and-set falla y se
+      // aborta toda la anulación. Espejo de sales.service.void.
       if (payment.invoice) {
-        await tx.invoice.update({
-          where: { id: payment.invoice.id },
+        const cancelled = await tx.invoice.updateMany({
+          where: { id: payment.invoice.id, tenantId, status: { not: 'ISSUED' } },
           data: { status: 'VOIDED', error: null },
         });
+        if (cancelled.count !== 1) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message:
+              'El pago tiene una boleta emitida. La anulación ante SUNAT se gestiona por nota de crédito (fase posterior).',
+          });
+        }
       }
 
       await this.audit.record(
@@ -339,7 +351,7 @@ export class PaymentsService {
         },
         tx,
       );
-      return updated;
+      return tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: PAYMENT_INCLUDE });
     });
   }
 
@@ -349,6 +361,8 @@ export class PaymentsService {
       where: { tenantId, clientId },
       orderBy: { createdAt: 'desc' },
       include: PAYMENT_INCLUDE,
+      // Cota defensiva ("always LIMIT"): la ficha muestra el historial reciente.
+      take: 200,
     });
   }
 

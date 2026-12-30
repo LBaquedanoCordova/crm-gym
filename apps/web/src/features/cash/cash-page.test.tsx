@@ -19,6 +19,7 @@ vi.mock('@/lib/trpc', () => {
       useUtils: () => ({
         cash: { current: { invalidate: vi.fn() }, history: { invalidate: vi.fn() } },
         inventory: { products: { list: { invalidate: vi.fn() } } },
+        billing: { invoices: { list: { invalidate: vi.fn() } } },
       }),
       cash: {
         current: { useQuery: () => currentQuery },
