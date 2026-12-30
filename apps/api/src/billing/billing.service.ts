@@ -6,11 +6,17 @@ import { AppConfigService } from '../config/app-config.service.js';
 import { SecretCipherService } from '../common/crypto/secret-cipher.service.js';
 import { PgBossService } from '../jobs/pg-boss.service.js';
 import { QUEUE_INVOICE_ISSUE } from '../jobs/queues.js';
+import { ModulesService } from '../platform/modules.service.js';
 import { Prisma } from '../prisma/client.js';
 import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
 import { runWithTenant } from '../prisma/tenant-context.js';
+import { limaToday } from '../common/utils/time.js';
 import { buildBoletaPayload, type BoletaLineInput } from './boleta-format.js';
-import { LogInvoiceProvider, OseInvoiceProvider } from './invoice.provider.js';
+import {
+  LogInvoiceProvider,
+  OseInvoiceProvider,
+  type EmitInvoiceResult,
+} from './invoice.provider.js';
 import {
   toBillingConfigView,
   toInvoiceView,
@@ -52,6 +58,7 @@ export class BillingService {
     private readonly pgBoss: PgBossService,
     private readonly ose: OseInvoiceProvider,
     private readonly log: LogInvoiceProvider,
+    private readonly modules: ModulesService,
   ) {}
 
   // --- Encolado (outbox, dentro de la transacción del cobro/venta) -----------
@@ -124,6 +131,13 @@ export class BillingService {
    * FAILED sin relanzar (no tiene sentido reintentar hasta corregir la config, pero
    * queda visible y reintentable a mano). Errores transitorios del OSE marcan FAILED
    * y RELANZAN para que pg-boss reintente con backoff.
+   *
+   * La llamada al OSE corre FUERA de toda transacción (idempotente por paymentId): una
+   * petición de red de hasta 15 s ya no retiene el lock de la fila `tenant_settings`
+   * que la caja también usa para reservar recibos (antes bloqueaba cada cobro/venta del
+   * negocio). El correlativo SUNAT se reserva en una tx corta y se PERSISTE en la propia
+   * boleta antes de emitir; un reintento reusa EL MISMO número ya enviado al OSE, sin
+   * descuadres ni huecos.
    */
   async issue(tenantId: string, invoiceId: string): Promise<void> {
     await runWithTenant(tenantId, async () => {
@@ -150,57 +164,85 @@ export class BillingService {
         return;
       }
 
-      const useOse = Boolean(settings.billingOseToken);
-      const baseUrl = settings.billingOseBaseUrl ?? this.config.get('OSE_API_BASE_URL');
-
-      try {
-        await this.prisma.withTenant(tenantId, async (tx) => {
-          // Reserva atómica del correlativo (incremento del contador por tenant).
+      // 1) Reserva del correlativo en una tx CORTA (sin red) y lo persiste en la boleta
+      //    mientras sigue PENDING. Si ya tenía número (reintento tras fallo del OSE), se
+      //    reutiliza el mismo — el que ya se envió al OSE — evitando descuadres y huecos.
+      let series = invoice.series;
+      let number = invoice.number;
+      if (number == null) {
+        const reserved = await this.prisma.withTenant(tenantId, async (tx) => {
           const counter = await tx.tenantSettings.update({
             where: { tenantId },
             data: { billingNextNumber: { increment: 1 } },
             select: { billingNextNumber: true, billingSeries: true },
           });
-          const number = counter.billingNextNumber - 1;
-          const series = counter.billingSeries;
-
-          const boleta = buildBoletaPayload({
-            series,
-            number,
-            issueDate: new Date(),
-            emitter: {
-              ruc: settings.billingRuc!,
-              legalName: settings.billingLegalName ?? tenant?.name ?? 'Negocio',
-            },
-            customer: {
-              documentType: invoice.clientDocumentType ?? 'DNI',
-              documentNumber: invoice.clientDocument ?? '',
-              name: invoice.clientName,
-            },
-            lines,
+          const n = counter.billingNextNumber - 1;
+          const s = counter.billingSeries;
+          const res = await tx.invoice.updateMany({
+            // Emisible = aún no ISSUED/VOIDED (PENDING recién encolada o FAILED reintentada).
+            where: { id: invoiceId, tenantId, status: { in: ['PENDING', 'FAILED'] }, number: null },
+            data: { series: s, number: n },
           });
+          return res.count === 1 ? { series: s, number: n } : null;
+        });
+        if (!reserved) return; // la boleta dejó de ser emisible (anulada/emitida) → no emitir
+        series = reserved.series;
+        number = reserved.number;
+      }
 
-          const provider = useOse ? this.ose : this.log;
-          const result = await provider.emitBoleta({
-            baseUrl,
-            accessToken: useOse ? this.cipher.decrypt(settings.billingOseToken ?? '') : '',
-            idempotencyKey: invoice.paymentId,
-            boleta,
-            timeoutMs: OSE_TIMEOUT_MS,
-          });
+      // 2) Emisión al OSE FUERA de transacción (idempotente por paymentId).
+      const useOse = Boolean(settings.billingOseToken);
+      const baseUrl = settings.billingOseBaseUrl ?? this.config.get('OSE_API_BASE_URL');
+      const boleta = buildBoletaPayload({
+        series: series!,
+        number: number!,
+        // Fecha de emisión en día calendario de Lima (no UTC): una venta de la noche
+        // no se fecha al día siguiente en la boleta.
+        issueDate: limaToday(),
+        emitter: {
+          ruc: settings.billingRuc,
+          legalName: settings.billingLegalName ?? tenant?.name ?? 'Negocio',
+        },
+        customer: {
+          documentType: invoice.clientDocumentType ?? 'DNI',
+          documentNumber: invoice.clientDocument ?? '',
+          name: invoice.clientName,
+        },
+        lines,
+      });
 
-          await tx.invoice.update({
-            where: { id: invoiceId },
-            data: {
-              status: 'ISSUED',
-              series,
-              number,
-              providerInvoiceId: result.providerInvoiceId,
-              cdr: (result.cdr ?? undefined) as Prisma.InputJsonValue | undefined,
-              issuedAt: new Date(),
-              error: null,
-            },
-          });
+      let result: EmitInvoiceResult;
+      try {
+        const provider = useOse ? this.ose : this.log;
+        result = await provider.emitBoleta({
+          baseUrl,
+          accessToken: useOse ? this.cipher.decrypt(settings.billingOseToken ?? '') : '',
+          idempotencyKey: invoice.paymentId,
+          boleta,
+          timeoutMs: OSE_TIMEOUT_MS,
+        });
+      } catch (error) {
+        // El número queda reservado en la boleta: el reintento reusa el mismo (sin
+        // hueco ni descuadre con SUNAT). Marca FAILED y RELANZA para que pg-boss
+        // reintente con backoff.
+        await this.markFailed(invoiceId, String(error).slice(0, 500));
+        throw error;
+      }
+
+      // 3) Finaliza ISSUED en una tx CORTA con compare-and-set: solo si sigue PENDING
+      //    (no pisa una anulación concurrente).
+      await this.prisma.withTenant(tenantId, async (tx) => {
+        const done = await tx.invoice.updateMany({
+          where: { id: invoiceId, tenantId, status: { in: ['PENDING', 'FAILED'] } },
+          data: {
+            status: 'ISSUED',
+            providerInvoiceId: result.providerInvoiceId,
+            cdr: (result.cdr ?? undefined) as Prisma.InputJsonValue | undefined,
+            issuedAt: new Date(),
+            error: null,
+          },
+        });
+        if (done.count === 1) {
           await this.audit.record(
             {
               action: 'invoice.issue',
@@ -210,13 +252,14 @@ export class BillingService {
             },
             tx,
           );
-        });
-      } catch (error) {
-        // La transacción revirtió la reserva del número (sin hueco). Marca FAILED en
-        // una escritura aparte y RELANZA para que pg-boss reintente (error transitorio).
-        await this.markFailed(invoiceId, String(error).slice(0, 500));
-        throw error;
-      }
+        } else {
+          // Emitida en el OSE pero ya no PENDING (anulación concurrente, caso raro): la
+          // baja ante SUNAT se gestiona por nota de crédito (fase posterior).
+          this.logger.warn(
+            `Boleta ${invoiceId} emitida en el OSE pero ya no estaba PENDING (posible anulación concurrente); requiere reconciliación.`,
+          );
+        }
+      });
     });
   }
 
@@ -295,13 +338,12 @@ export class BillingService {
       });
     }
 
-    const existing = await this.prisma.db.tenantSettings.findUnique({
-      where: { tenantId },
-      select: { billingRuc: true },
-    });
-    const ruc = input.ruc ?? existing?.billingRuc ?? null;
-    // Habilitar facturación exige un RUC configurado (requisito para emitir boletas).
-    if (input.billingEnabled && !ruc) {
+    // Validar contra el valor que REALMENTE se escribe (el del formulario), no contra
+    // el RUC previo: el guardado reemplaza la config con lo enviado (la UI precarga los
+    // valores guardados), así que activar exige un RUC presente en el payload. De lo
+    // contrario, enviar billingEnabled=true sin RUC validaría contra el previo pero
+    // persistiría null, dejando la facturación activa sin RUC (boletas FAILED).
+    if (input.billingEnabled && !input.ruc) {
       throw new TRPCError({
         code: 'PRECONDITION_FAILED',
         message: 'Configura el RUC del emisor antes de activar la facturación.',
@@ -342,6 +384,10 @@ export class BillingService {
   }
 
   async listInvoices(tenantId: string, status?: InvoiceStatus): Promise<InvoiceView[]> {
+    // Lectura gateada por módulo (defensa en profundidad): con Billing apagado la API
+    // no devuelve boletas, aunque el RBAC del rol lo permita. La config (config.get) y
+    // la reemisión de una fallida (retry, corrección) quedan sin gate a propósito.
+    await this.modules.requireEnabled(tenantId, 'billing');
     const invoices = await this.prisma.db.invoice.findMany({
       where: { tenantId, ...(status ? { status } : {}) },
       orderBy: { createdAt: 'desc' },

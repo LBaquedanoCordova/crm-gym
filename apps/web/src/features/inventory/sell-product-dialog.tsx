@@ -20,11 +20,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toaster';
 import { formatCurrency } from '@/lib/format';
 import { trpc } from '@/lib/trpc';
 import { useDebounce } from '@/lib/use-debounce';
 import { useCan } from '@/features/auth/use-can';
+import { useModuleEnabled } from '@/features/platform/use-active-modules';
 import type { RouterOutputs } from '@/features/auth/auth-types';
 import { SaleReceiptDialog } from './sale-receipt-dialog';
 
@@ -51,6 +53,7 @@ interface Props {
 export function SellProductDialog({ open, onOpenChange }: Props) {
   const can = useCan();
   const utils = trpc.useUtils();
+  const billingActive = useModuleEnabled('billing');
   const { data: products } = trpc.inventory.products.list.useQuery();
   const { data: cash, isLoading: cashLoading } = trpc.cash.current.useQuery();
 
@@ -94,6 +97,8 @@ export function SellProductDialog({ open, onOpenChange }: Props) {
       await Promise.all([
         utils.inventory.products.list.invalidate(),
         utils.cash.current.invalidate(),
+        // La venta pudo encolar una boleta: refresca el seguimiento de Facturación.
+        utils.billing.invoices.list.invalidate(),
       ]);
       toast.success('Venta registrada.');
       onOpenChange(false);
@@ -122,7 +127,12 @@ export function SellProductDialog({ open, onOpenChange }: Props) {
             </DialogDescription>
           </DialogHeader>
 
-          {!cashLoading && !cashOpen ? (
+          {cashLoading ? (
+            <div className="flex flex-col gap-3">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-40 w-full" />
+            </div>
+          ) : !cashOpen ? (
             <div className="flex flex-col gap-3 rounded-md border border-[var(--color-border)] p-4 text-sm">
               <p role="alert" className="text-[var(--color-muted-foreground)]">
                 No hay una caja abierta. Abre la caja para poder vender.
@@ -169,11 +179,13 @@ export function SellProductDialog({ open, onOpenChange }: Props) {
                   <span>Total</span>
                   <span>{formatCurrency(total)}</span>
                 </div>
-                {client && !client.hasDocument && (
-                  <p className="text-xs text-[var(--color-muted-foreground)]">
-                    El cliente no tiene documento: se emitirá recibo interno (no boleta).
-                  </p>
-                )}
+                {/* La boleta solo se emite con Billing activo Y cliente con documento;
+                    en cualquier otro caso es recibo interno (copy coherente con el backend). */}
+                <p className="text-xs text-[var(--color-muted-foreground)]">
+                  {client?.hasDocument && billingActive
+                    ? 'Se emitirá boleta electrónica (el cliente tiene documento).'
+                    : 'Se emitirá recibo interno (no boleta electrónica).'}
+                </p>
               </div>
               <DialogFooter>
                 <Button

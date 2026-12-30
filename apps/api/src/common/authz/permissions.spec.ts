@@ -116,9 +116,11 @@ describe('Matriz RBAC (can)', () => {
 
   it('Facturación (Fase 4): owner/admin ven boletas; recepción no; config solo owner', () => {
     // Ver boletas emitidas y reintentar fallidas: owner y admin.
-    expect(can(UserRole.OWNER, 'billing:read')).toBe(true);
-    expect(can(UserRole.ADMIN, 'billing:read')).toBe(true);
-    expect(can(UserRole.RECEPTIONIST, 'billing:read')).toBe(false);
+    for (const action of ['billing:read', 'billing:retry'] as const) {
+      expect(can(UserRole.OWNER, action)).toBe(true);
+      expect(can(UserRole.ADMIN, action)).toBe(true);
+      expect(can(UserRole.RECEPTIONIST, action)).toBe(false);
+    }
     // La config del OSE y la activación de módulos reutilizan settings:update (owner).
     expect(can(UserRole.OWNER, 'settings:update')).toBe(true);
     expect(can(UserRole.ADMIN, 'settings:update')).toBe(false);

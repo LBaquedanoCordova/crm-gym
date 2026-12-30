@@ -147,7 +147,7 @@ describe('Billing (integración)', () => {
     expect(again.number).toBe(invoice.number);
   });
 
-  it('un fallo del OSE deja la boleta FAILED, relanza para reintento y no consume correlativo', async () => {
+  it('un fallo del OSE deja la boleta FAILED con su número reservado y relanza para reintento', async () => {
     const before = await owner.tenantSettings.findUniqueOrThrow({ where: { tenantId } });
     stub.mode = 'fail';
     const invoiceId = await makePendingInvoice(50);
@@ -159,13 +159,14 @@ describe('Billing (integración)', () => {
     );
     expect(invoice.status).toBe('FAILED');
     expect(invoice.error).toContain('OSE');
-    expect(invoice.number).toBeNull();
-    // La reserva del correlativo revirtió con la transacción (sin hueco).
+    // El número se reserva en la boleta ANTES de llamar al OSE (fuera de la tx): el
+    // reintento reusa el mismo número ya enviado, sin descuadre con SUNAT ni hueco.
+    expect(invoice.number).toBe(2);
     const after = await owner.tenantSettings.findUniqueOrThrow({ where: { tenantId } });
-    expect(after.billingNextNumber).toBe(before.billingNextNumber);
+    expect(after.billingNextNumber).toBe(before.billingNextNumber + 1);
   });
 
-  it('al recuperarse el OSE, reintentar emite con el siguiente número sin huecos (B001-2)', async () => {
+  it('al recuperarse el OSE, reintentar emite reusando el MISMO número reservado sin huecos (B001-2)', async () => {
     const failed = await runWithTenant(tenantId, () =>
       prisma.db.invoice.findFirstOrThrow({ where: { tenantId, status: 'FAILED' } }),
     );
@@ -264,5 +265,53 @@ describe('Billing (integración)', () => {
     createdTenants.push(other.tenantId);
     const visible = await runWithTenant(other.tenantId, () => prisma.db.invoice.findMany());
     expect(visible).toHaveLength(0);
+  });
+
+  /**
+   * updateConfig valida la activación contra el RUC del payload (no contra el previo),
+   * de modo que nunca quede billingEnabled=true con billingRuc=null (estado que haría
+   * fallar toda boleta). Tenant propio para no acoplar con los casos de emisión.
+   */
+  describe('updateConfig: activar facturación exige RUC en el payload', () => {
+    let cfgTenant = '';
+    let cfgUser = '';
+
+    beforeAll(async () => {
+      const t = await createTenantWithUser(owner, { slugPrefix: 'bill-cfg' });
+      cfgTenant = t.tenantId;
+      cfgUser = t.userId;
+      createdTenants.push(t.tenantId);
+    });
+
+    it('rechaza activar sin RUC en el formulario (PRECONDITION_FAILED)', async () => {
+      await expect(
+        runWithTenant(cfgTenant, () =>
+          billing.updateConfig(cfgTenant, cfgUser, { billingEnabled: true, series: 'B001' }),
+        ),
+      ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    });
+
+    it('activa con RUC en el formulario y lo persiste', async () => {
+      const view = await runWithTenant(cfgTenant, () =>
+        billing.updateConfig(cfgTenant, cfgUser, {
+          billingEnabled: true,
+          ruc: '20123456789',
+          series: 'B001',
+        }),
+      );
+      expect(view.billingEnabled).toBe(true);
+      expect(view.ruc).toBe('20123456789');
+    });
+
+    it('no borra el RUC en silencio: reenviar activo sin RUC falla y conserva el guardado', async () => {
+      await expect(
+        runWithTenant(cfgTenant, () =>
+          billing.updateConfig(cfgTenant, cfgUser, { billingEnabled: true, series: 'B001' }),
+        ),
+      ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+      const row = await owner.tenantSettings.findUniqueOrThrow({ where: { tenantId: cfgTenant } });
+      expect(row.billingRuc).toBe('20123456789');
+      expect(row.billingEnabled).toBe(true);
+    });
   });
 });

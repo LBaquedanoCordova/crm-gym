@@ -1,4 +1,9 @@
-import { PAYMENT_METHOD_LABELS, type PaymentMethod, type PaymentStatus } from '@crm-gym/shared';
+import {
+  PAYMENT_METHOD_LABELS,
+  type PaymentKind,
+  type PaymentMethod,
+  type PaymentStatus,
+} from '@crm-gym/shared';
 import { toYmdOrNull } from '../common/utils/time.js';
 import type {
   CashExpense,
@@ -33,6 +38,10 @@ export interface PublicPayment {
   method: PaymentMethod;
   methodLabel: string;
   status: PaymentStatus;
+  /** Origen del cobro: membresía o venta de productos (Fase 4). */
+  kind: PaymentKind;
+  /** Concepto legible: el plan de la membresía, o "Venta de productos". */
+  conceptLabel: string;
   clientId: string | null;
   clientName: string | null;
   planName: string | null;
@@ -47,6 +56,7 @@ export interface PublicPayment {
 }
 
 export function toPublicPayment(payment: PaymentWithRelations): PublicPayment {
+  const planName = payment.plan?.name ?? payment.membership?.plan.name ?? null;
   return {
     id: payment.id,
     receiptNumber: payment.receiptNumber,
@@ -54,9 +64,11 @@ export function toPublicPayment(payment: PaymentWithRelations): PublicPayment {
     method: payment.method,
     methodLabel: PAYMENT_METHOD_LABELS[payment.method],
     status: payment.status,
+    kind: payment.kind,
+    conceptLabel: payment.kind === 'PRODUCT' ? 'Venta de productos' : (planName ?? 'Membresía'),
     clientId: payment.clientId,
     clientName: payment.client ? `${payment.client.firstName} ${payment.client.lastName}` : null,
-    planName: payment.plan?.name ?? payment.membership?.plan.name ?? null,
+    planName,
     periodStart: toYmdOrNull(payment.periodStart),
     periodEnd: toYmdOrNull(payment.periodEnd),
     collectedByName: fullName(payment.collectedBy ?? null),

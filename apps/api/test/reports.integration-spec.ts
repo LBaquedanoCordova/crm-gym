@@ -314,4 +314,94 @@ describe('Reports y normalización (integración)', () => {
     expect(Buffer.from(file.base64, 'base64').length).toBeGreaterThan(0);
     expect(file.filename).toContain('comparative');
   });
+
+  it('inventory: top products excluye anuladas, ordena por cantidad y cuenta stock bajo', async () => {
+    // El reporte de inventario exige el módulo activo.
+    await owner.tenantSettings.upsert({
+      where: { tenantId },
+      create: { tenantId, inventoryEnabled: true },
+      update: { inventoryEnabled: true },
+    });
+    // A: stock bajo (1 ≤ umbral 5). B: stock holgado.
+    const a = await owner.product.create({
+      data: {
+        tenantId,
+        name: `Rep-A-${randomUUID().slice(0, 6)}`,
+        price: 10,
+        stock: 1,
+        lowStockThreshold: 5,
+      },
+    });
+    const b = await owner.product.create({
+      data: {
+        tenantId,
+        name: `Rep-B-${randomUUID().slice(0, 6)}`,
+        price: 20,
+        stock: 50,
+        lowStockThreshold: 5,
+      },
+    });
+
+    const makeSale = async (product: typeof a, qty: number, status: 'COMPLETED' | 'VOIDED') => {
+      const payment = await owner.payment.create({
+        data: {
+          tenantId,
+          cashSessionId,
+          amount: Number(product.price) * qty,
+          method: 'CASH',
+          status,
+          kind: 'PRODUCT',
+          receiptNumber: ++receiptSeq,
+          createdAt: new Date(),
+        },
+      });
+      await owner.productSale.create({
+        data: {
+          tenantId,
+          paymentId: payment.id,
+          items: {
+            create: [
+              {
+                tenantId,
+                productId: product.id,
+                productName: product.name,
+                quantity: qty,
+                unitPrice: product.price,
+                lineTotal: Number(product.price) * qty,
+              },
+            ],
+          },
+        },
+      });
+    };
+    await makeSale(a, 5, 'COMPLETED');
+    await makeSale(a, 3, 'VOIDED'); // anulada: NO debe contar
+    await makeSale(b, 2, 'COMPLETED');
+
+    const report = await runWithTenant(tenantId, () =>
+      reports.inventory(tenantId, { from: toYmd(today), to: toYmd(today) }, true),
+    );
+    const top = report.topProducts;
+    const aRow = top.find((p) => p.productId === a.id);
+    const bRow = top.find((p) => p.productId === b.id);
+    expect(aRow?.quantitySold).toBe(5); // la venta anulada (3) queda excluida
+    expect(bRow?.quantitySold).toBe(2);
+    expect(aRow?.revenue).toBe(50); // columna financiera incluida
+    // Ordenado por más vendido: A (5) antes que B (2).
+    expect(top.findIndex((p) => p.productId === a.id)).toBeLessThan(
+      top.findIndex((p) => p.productId === b.id),
+    );
+    // Conteo de stock bajo: A sí, B no.
+    expect(report.stock.find((s) => s.productId === a.id)?.lowStock).toBe(true);
+    expect(report.stock.find((s) => s.productId === b.id)?.lowStock).toBe(false);
+    expect(report.lowStockCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('inventory: con el módulo desactivado falla PRECONDITION_FAILED', async () => {
+    await owner.tenantSettings.update({ where: { tenantId }, data: { inventoryEnabled: false } });
+    await expect(
+      runWithTenant(tenantId, () => reports.inventory(tenantId, {}, true)),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await owner.tenantSettings.update({ where: { tenantId }, data: { inventoryEnabled: true } });
+  });
 });

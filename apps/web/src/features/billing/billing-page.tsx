@@ -21,7 +21,10 @@ const STATUS_VARIANT: Record<InvoiceStatus, 'success' | 'warning' | 'danger' | '
 
 export function BillingPage() {
   const utils = trpc.useUtils();
-  const { data, isLoading } = trpc.billing.invoices.list.useQuery({});
+  const { data, isLoading, error } = trpc.billing.invoices.list.useQuery({});
+  // Carga directa por URL con Facturación apagada: el servidor responde
+  // PRECONDITION_FAILED. Se muestra un aviso claro en vez de una tabla vacía confusa.
+  const moduleOff = error?.data?.code === 'PRECONDITION_FAILED';
 
   const retry = trpc.billing.invoices.retry.useMutation({
     onSuccess: async () => {
@@ -92,13 +95,22 @@ export function BillingPage() {
         title="Facturación"
         description="Boletas electrónicas emitidas y su estado. La emisión es automática; una fallida puede reintentarse."
       />
-      <DataTable
-        columns={columns}
-        data={data ?? []}
-        isLoading={isLoading}
-        caption="Boletas electrónicas"
-        emptyMessage="Aún no hay boletas. Se generan al cobrar con facturación activa."
-      />
+      {moduleOff ? (
+        <p
+          role="alert"
+          className="rounded-md border border-[var(--color-border)] p-6 text-center text-sm text-[var(--color-muted-foreground)]"
+        >
+          El módulo Facturación no está activo para este negocio. Actívalo en Configuración.
+        </p>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={data ?? []}
+          isLoading={isLoading}
+          caption="Boletas electrónicas"
+          emptyMessage="Aún no hay boletas. Se generan al cobrar con facturación activa."
+        />
+      )}
     </div>
   );
 }

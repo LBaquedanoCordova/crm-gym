@@ -25,6 +25,11 @@ export const envSchema = z.object({
   // 1 en producción detrás del proxy de Railway.
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
 
+  // Máximo de intentos por IP (ventana de 5 min) en mutaciones de auth sensibles
+  // (login/refresh/logout): mitiga fuerza bruta. El default productivo es 10; se
+  // eleva solo en el arnés E2E (muchos logins por corrida desde la misma IP).
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+
   // ---- Jobs programados (Fase 3) ----
   // Arranca pg-boss (crons de vencimientos/recordatorios + worker de WhatsApp) al
   // bootstrap. `false` en tests/CI para no abrir conexiones ni crear el schema pgboss.

@@ -10,6 +10,7 @@ import {
   registerExpenseSchema,
 } from '@crm-gym/shared';
 import { Ban, DoorClosed, DoorOpen, Minus } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -161,6 +162,7 @@ function SummaryTile({
 
 function PaymentsTable({ payments }: { payments: CashPayment[] }) {
   const can = useCan();
+  const canVoidAny = can('payment:void') || can('product:update');
   return (
     <Card>
       <CardHeader>
@@ -187,6 +189,9 @@ function PaymentsTable({ payments }: { payments: CashPayment[] }) {
                     Cliente
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
+                    Concepto
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
                     Cobró
                   </th>
                   <th scope="col" className="px-3 py-2 font-medium">
@@ -198,7 +203,7 @@ function PaymentsTable({ payments }: { payments: CashPayment[] }) {
                   <th scope="col" className="px-3 py-2 font-medium">
                     Estado
                   </th>
-                  {can('payment:void') && <th scope="col" className="px-3 py-2 font-medium" />}
+                  {canVoidAny && <th scope="col" className="px-3 py-2 font-medium" />}
                 </tr>
               </thead>
               <tbody>
@@ -213,22 +218,23 @@ function PaymentsTable({ payments }: { payments: CashPayment[] }) {
                     </td>
                     <td className="px-3 py-2">{payment.clientName ?? '—'}</td>
                     <td className="px-3 py-2 text-[var(--color-muted-foreground)]">
+                      {payment.conceptLabel}
+                    </td>
+                    <td className="px-3 py-2 text-[var(--color-muted-foreground)]">
                       {payment.collectedByName ?? '—'}
                     </td>
                     <td className="px-3 py-2">{payment.methodLabel}</td>
                     <td className="px-3 py-2">{formatCurrency(payment.amount)}</td>
                     <td className="px-3 py-2">
                       {payment.status === 'VOIDED' ? (
-                        <span className="text-[var(--color-muted-foreground)]">Anulado</span>
+                        <Badge variant="muted">Anulado</Badge>
                       ) : (
-                        'Registrado'
+                        <Badge variant="success">Registrado</Badge>
                       )}
                     </td>
-                    {can('payment:void') && (
+                    {canVoidAny && (
                       <td className="px-3 py-2 text-right">
-                        {payment.status !== 'VOIDED' && (
-                          <VoidPaymentButton paymentId={payment.id} />
-                        )}
+                        {payment.status !== 'VOIDED' && <VoidMovementButton payment={payment} />}
                       </td>
                     )}
                   </tr>
@@ -493,9 +499,16 @@ function CloseCashDialog({
 
 const voidReasonSchema = z.object({ reason: z.string().trim().min(3).max(200) });
 
-function VoidPaymentButton({ paymentId }: { paymentId: string }) {
+/**
+ * Anula un movimiento del turno. El destino depende del tipo de pago: las ventas de
+ * productos (kind=PRODUCT) se anulan por inventory.void (restaura stock) y las membresías
+ * por payments.void. Ambos comparten el mismo diálogo de motivo.
+ */
+function VoidMovementButton({ payment }: { payment: CashPayment }) {
+  const can = useCan();
   const utils = trpc.useUtils();
   const [open, setOpen] = useState(false);
+  const isProductSale = payment.kind === 'PRODUCT';
   const {
     register,
     handleSubmit,
@@ -503,15 +516,25 @@ function VoidPaymentButton({ paymentId }: { paymentId: string }) {
     formState: { errors },
   } = useForm({ resolver: zodResolver(voidReasonSchema), defaultValues: { reason: '' } });
 
-  const mutation = trpc.payments.void.useMutation({
-    onSuccess: async () => {
-      await utils.cash.current.invalidate();
-      toast.success('Pago anulado.');
-      setOpen(false);
-      reset();
-    },
-    onError: (error) => toast.error(error.message),
-  });
+  const onSuccess = async () => {
+    await Promise.all([
+      utils.cash.current.invalidate(),
+      isProductSale ? utils.inventory.products.list.invalidate() : Promise.resolve(),
+      // La anulación puede cancelar una boleta (PENDING/FAILED → VOIDED): refresca Facturación.
+      utils.billing.invoices.list.invalidate(),
+    ]);
+    toast.success(isProductSale ? 'Venta anulada.' : 'Pago anulado.');
+    setOpen(false);
+    reset();
+  };
+  const onError = (error: { message: string }) => toast.error(error.message);
+
+  const voidPayment = trpc.payments.void.useMutation({ onSuccess, onError });
+  const voidSale = trpc.inventory.void.useMutation({ onSuccess, onError });
+  const mutation = isProductSale ? voidSale : voidPayment;
+
+  // Cada tipo exige su propio permiso: ventas → product:update, membresías → payment:void.
+  if (isProductSale ? !can('product:update') : !can('payment:void')) return null;
 
   return (
     <>
@@ -522,15 +545,16 @@ function VoidPaymentButton({ paymentId }: { paymentId: string }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Anular pago</DialogTitle>
+            <DialogTitle>{isProductSale ? 'Anular venta' : 'Anular pago'}</DialogTitle>
             <DialogDescription>
-              Anular es una corrección auditada: el pago deja de contar en el arqueo. No devuelve
-              dinero ni genera un egreso.
+              {isProductSale
+                ? 'Anular es una corrección auditada: la venta deja de contar en el arqueo y el stock vendido se devuelve al inventario. No reembolsa dinero ni genera un egreso.'
+                : 'Anular es una corrección auditada: el pago deja de contar en el arqueo. No devuelve dinero ni genera un egreso.'}
             </DialogDescription>
           </DialogHeader>
           <form
             onSubmit={handleSubmit((values) =>
-              mutation.mutate({ paymentId, reason: values.reason }),
+              mutation.mutate({ paymentId: payment.id, reason: values.reason }),
             )}
             noValidate
             className="flex flex-col gap-4"
@@ -543,7 +567,7 @@ function VoidPaymentButton({ paymentId }: { paymentId: string }) {
                 Cancelar
               </Button>
               <Button type="submit" disabled={mutation.isPending}>
-                {mutation.isPending ? 'Anulando…' : 'Anular pago'}
+                {mutation.isPending ? 'Anulando…' : isProductSale ? 'Anular venta' : 'Anular pago'}
               </Button>
             </DialogFooter>
           </form>

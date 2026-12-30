@@ -81,6 +81,15 @@ async function main(): Promise<void> {
   const inventory = modules.includes('inventory');
   const billing = modules.includes('billing');
 
+  // Activar facturación exige un RUC de emisor válido (misma invariante que el
+  // servidor): sin él, las boletas fallarían al emitir. Se valida aquí para dar un
+  // mensaje claro por terminal antes de tocar la BD.
+  if (billing && !/^\d{11}$/.test(args.get('ruc') ?? '')) {
+    throw new Error(
+      'Para activar --modules=billing debes pasar --ruc con 11 dígitos (RUC del emisor).',
+    );
+  }
+
   const connectionString = process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error('Falta DATABASE_MIGRATION_URL o DATABASE_URL para el onboarding.');

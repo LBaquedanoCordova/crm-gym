@@ -35,7 +35,12 @@ const productObject = z.object({
 export const createProductSchema = productObject;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 
-export const updateProductSchema = productObject.extend({ id: z.string().uuid() });
+// La edición NO cambia el stock: el stock se mueve solo por `adjustStock` (auditado con
+// from/to) o por una venta/anulación. Así la edición nunca pisa el stock saltándose la
+// bitácora. El stock inicial se fija al crear.
+export const updateProductSchema = productObject.omit({ stock: true }).extend({
+  id: z.string().uuid(),
+});
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
 export const productIdSchema = z.object({ id: z.string().uuid() });

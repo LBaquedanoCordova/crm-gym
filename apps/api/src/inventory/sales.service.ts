@@ -6,7 +6,7 @@ import { BillingService } from '../billing/billing.service.js';
 import { CashService } from '../payments/cash.service.js';
 import { ModulesService } from '../platform/modules.service.js';
 import { Prisma } from '../prisma/client.js';
-import { PrismaService, type TenantTx } from '../prisma/prisma.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import {
   buildSaleLines,
   InventoryRuleError,
@@ -117,7 +117,7 @@ export class SalesService {
           }
         }
 
-        const receiptNumber = await this.nextReceiptNumber(tx, tenantId);
+        const receiptNumber = await this.cash.reserveReceiptNumber(tx, tenantId);
         const payment = await tx.payment.create({
           data: {
             tenantId,
@@ -186,10 +186,12 @@ export class SalesService {
     }
   }
 
-  /** Anula una venta del turno abierto: restaura stock (auditado, owner/admin). */
+  /**
+   * Anula una venta del turno abierto: restaura stock (auditado, owner/admin). Es una
+   * corrección de datos ya registrados, así que NO exige el módulo activo: si el negocio
+   * apagó Inventario después de vender, debe poder corregir una venta antigua.
+   */
   async void(tenantId: string, userId: string, input: VoidSaleInput): Promise<SaleReceiptView> {
-    await this.modules.requireEnabled(tenantId, 'inventory');
-
     const payment = await this.prisma.db.payment.findFirst({
       where: { id: input.paymentId, tenantId, kind: 'PRODUCT' },
       include: {
@@ -212,6 +214,7 @@ export class SalesService {
     }
     // Si la boleta ya fue emitida, la anulación ante SUNAT exige nota de crédito /
     // comunicación de baja (fase posterior): se bloquea para no dejar datos inconsistentes.
+    // (Fast-fail; la verificación autoritativa es el compare-and-set dentro de la tx.)
     if (payment.invoice?.status === 'ISSUED') {
       throw new TRPCError({
         code: 'BAD_REQUEST',
@@ -222,8 +225,10 @@ export class SalesService {
 
     const items = payment.productSale.items;
     return this.prisma.withTenant(tenantId, async (tx) => {
-      await tx.payment.update({
-        where: { id: payment.id },
+      // Compare-and-set: solo anula si sigue COMPLETED. Evita que dos anulaciones
+      // concurrentes restauren el stock dos veces (ambas leían COMPLETED fuera de la tx).
+      const voided = await tx.payment.updateMany({
+        where: { id: payment.id, tenantId, status: 'COMPLETED' },
         data: {
           status: 'VOIDED',
           voidedById: userId,
@@ -231,20 +236,32 @@ export class SalesService {
           voidReason: input.reason,
         },
       });
+      if (voided.count !== 1) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'La venta ya está anulada.' });
+      }
 
-      // Reversión simétrica a la venta: restaura el stock descontado.
+      // Cancela la boleta PENDING/FAILED para que el worker no la emita; si el worker la
+      // emitió (ISSUED) entre el fast-fail y esta tx, el compare-and-set falla y se aborta
+      // toda la anulación (no se restaura stock ni se anula el pago). Espejo de payments.void.
+      if (payment.invoice) {
+        const cancelled = await tx.invoice.updateMany({
+          where: { id: payment.invoice.id, tenantId, status: { not: 'ISSUED' } },
+          data: { status: 'VOIDED', error: null },
+        });
+        if (cancelled.count !== 1) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message:
+              'La boleta se emitió mientras se anulaba. La baja ante SUNAT se gestiona por nota de crédito (fase posterior).',
+          });
+        }
+      }
+
+      // Reversión simétrica a la venta: restaura el stock descontado (una sola vez).
       for (const item of items) {
         await tx.product.updateMany({
           where: { id: item.productId, tenantId },
           data: { stock: { increment: item.quantity } },
-        });
-      }
-
-      // Cancela una boleta pendiente/fallida para que el worker no la emita.
-      if (payment.invoice) {
-        await tx.invoice.update({
-          where: { id: payment.invoice.id },
-          data: { status: 'VOIDED', error: null },
         });
       }
 
@@ -272,19 +289,17 @@ export class SalesService {
     });
   }
 
-  /** Historial de ventas de un cliente (para la ficha). */
+  /** Historial de ventas de un cliente (para la ficha). Lectura gateada por módulo. */
   async byClient(tenantId: string, clientId: string): Promise<SaleReceiptView[]> {
+    await this.modules.requireEnabled(tenantId, 'inventory');
     const payments = await this.prisma.db.payment.findMany({
       where: { tenantId, clientId, kind: 'PRODUCT' },
       orderBy: { createdAt: 'desc' },
       include: SALE_RECEIPT_INCLUDE,
+      // Cota defensiva ("always LIMIT"): la ficha muestra el historial reciente.
+      take: 200,
     });
     return (payments as unknown as PaymentSaleReceipt[]).map(toSaleReceiptView);
-  }
-
-  private async nextReceiptNumber(tx: TenantTx, tenantId: string): Promise<number> {
-    const agg = await tx.payment.aggregate({ _max: { receiptNumber: true }, where: { tenantId } });
-    return (agg._max.receiptNumber ?? 0) + 1;
   }
 
   private translate(error: unknown): TRPCError {

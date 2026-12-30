@@ -536,6 +536,11 @@ model TenantSettings {
   // Correlativo del número de boleta por tenant (serie `billingSeries`). Se asigna
   // al EMITIR con éxito (no al encolar) para no dejar huecos en la correlatividad SUNAT.
   billingNextNumber          Int      @default(1) @map("billing_next_number")
+  // Correlativo del recibo interno por tenant. Se reserva de forma ATÓMICA (incremento
+  // de este contador) dentro de la transacción del cobro/venta, evitando la carrera del
+  // antiguo MAX(receiptNumber)+1 (dos cajas simultáneas ya no colisionan en el índice
+  // único [tenantId, receiptNumber]). Ver CashService.reserveReceiptNumber.
+  receiptNextNumber          Int      @default(1) @map("receipt_next_number")
   createdAt                  DateTime @default(now()) @map("created_at")
   updatedAt                  DateTime @updatedAt @map("updated_at")
 

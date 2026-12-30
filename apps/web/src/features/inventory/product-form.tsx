@@ -1,8 +1,18 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { createProductSchema } from '@crm-gym/shared';
+import { createProductSchema, type CreateProductInput } from '@crm-gym/shared';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import {
   Dialog,
   DialogContent,
@@ -74,9 +84,22 @@ export function ProductForm({ open, onOpenChange, product }: ProductFormProps) {
 
   const pending = createMutation.isPending || updateMutation.isPending;
 
+  // Confirmación cuando una edición DESACTIVA el producto (true→false): el stock no se
+  // envía desde aquí (se mueve por "Ajustar stock" o venta), así que se omite al guardar.
+  const [pendingDeactivate, setPendingDeactivate] = useState<CreateProductInput | null>(null);
+
+  const saveEdit = (values: CreateProductInput, id: string) => {
+    const { stock: _stock, ...rest } = values;
+    updateMutation.mutate({ ...rest, id });
+  };
+
   const onSubmit = handleSubmit((values) => {
     if (product) {
-      updateMutation.mutate({ ...values, id: product.id });
+      if (product.isActive && !values.isActive) {
+        setPendingDeactivate(values);
+        return;
+      }
+      saveEdit(values, product.id);
     } else {
       createMutation.mutate(values);
     }
@@ -117,6 +140,9 @@ export function ProductForm({ open, onOpenChange, product }: ProductFormProps) {
                 id="stock"
                 type="number"
                 min={0}
+                // En edición el stock es de solo lectura: se mueve por "Ajustar stock" o
+                // por una venta/anulación (siempre auditado), nunca al editar la ficha.
+                disabled={isEdit}
                 aria-invalid={!!errors.stock}
                 {...register('stock', { valueAsNumber: true })}
               />
@@ -157,6 +183,32 @@ export function ProductForm({ open, onOpenChange, product }: ProductFormProps) {
           </DialogFooter>
         </form>
       </DialogContent>
+
+      <AlertDialog
+        open={pendingDeactivate != null}
+        onOpenChange={(value) => !value && setPendingDeactivate(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Desactivar el producto?</AlertDialogTitle>
+            <AlertDialogDescription>
+              «{product?.name}» dejará de estar disponible para vender. Se preserva su historial;
+              puedes reactivarlo más adelante.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingDeactivate && product) saveEdit(pendingDeactivate, product.id);
+                setPendingDeactivate(null);
+              }}
+            >
+              Desactivar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }
